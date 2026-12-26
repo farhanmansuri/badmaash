@@ -23,16 +23,17 @@ export class ArpitCityEngine {
     this.minimapCanvas = document.getElementById('minimap');
     this.minimapCtx = this.minimapCanvas.getContext('2d');
 
+    this.isTouchDevice = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
     this.renderer = new THREE.WebGLRenderer({
       canvas: this.canvas,
-      antialias: true,
+      antialias: !this.isTouchDevice,
       powerPreference: 'high-performance',
     });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 0.92;
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = this.isTouchDevice ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
 
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(
@@ -41,6 +42,12 @@ export class ArpitCityEngine {
       0.2,
       560
     );
+
+    // Single shared headlight SpotLight (attached only to active player vehicle)
+    this.sharedHeadSpot = new THREE.SpotLight('#fff0c4', 0, 36, Math.PI / 5, 0.5, 1.4);
+    this.sharedHeadTarget = new THREE.Object3D();
+    this.scene.add(this.sharedHeadSpot, this.sharedHeadTarget);
+    this.sharedHeadSpot.target = this.sharedHeadTarget;
 
     // Subtle PBR environment reflections for metallic cars & glass
     const pmrem = new THREE.PMREMGenerator(this.renderer);
@@ -55,6 +62,7 @@ export class ArpitCityEngine {
     this.activeVehicle = null;
     this.started = false;
     this.paused = false;
+    this.contextLost = false;
     this.timeScale = 1.0;
 
     // Time of day (0..24)
@@ -69,18 +77,42 @@ export class ArpitCityEngine {
     this.camResetting = false;
     this.camPos = new THREE.Vector3(10, 12, -4);
     this.camLook = new THREE.Vector3(10, 1, 14);
+    this._camTargetPos = new THREE.Vector3();
+    this._camTargetLook = new THREE.Vector3();
 
     // Input state
     this.keys = new Set();
     this.touch = { joyX: 0, joyY: 0, gas: false, brake: false, sprint: false, handbrake: false };
-    this.isTouchDevice = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
     this.quality = this.isTouchDevice ? 'medium' : 'high';
     this.toastTimer = null;
     this.fpsAccum = 0;
     this.fpsFrames = 0;
+    this.minimapAccum = 0;
     this.lastTime = performance.now();
     this.nearestInteract = null;
     this.nearestVehicle = null;
+
+    // Android lifecycle: pause audio & simulation on tab switch / screen lock + recover WebGL context
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) {
+        this.paused = true;
+        if (this.sound?.ctx?.state === 'running') this.sound.ctx.suspend().catch(() => {});
+      } else {
+        this.paused = false;
+        this.lastTime = performance.now();
+        if (this.started && !this.sound?.muted && this.sound?.ctx?.state === 'suspended') {
+          this.sound.ctx.resume().catch(() => {});
+        }
+      }
+    });
+    this.canvas.addEventListener('webglcontextlost', (e) => {
+      e.preventDefault();
+      this.contextLost = true;
+    });
+    this.canvas.addEventListener('webglcontextrestored', () => {
+      this.contextLost = false;
+      this.lastTime = performance.now();
+    });
 
     this.bindUI();
     this.bindInput();
@@ -602,15 +634,18 @@ export class ArpitCityEngine {
         this.touch.joyY = -dy / maxR; // up is positive
       };
       zone.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        if (joyId !== null) return;
         joyId = e.pointerId;
-        zone.setPointerCapture(e.pointerId);
+        try { zone.setPointerCapture(e.pointerId); } catch {}
         updateJoy(e.clientX, e.clientY);
       });
       zone.addEventListener('pointermove', (e) => {
         if (e.pointerId !== joyId) return;
         updateJoy(e.clientX, e.clientY);
       });
-      const resetJoy = () => {
+      const resetJoy = (e) => {
+        if (e && e.pointerId !== undefined && e.pointerId !== joyId) return;
         joyId = null;
         this.touch.joyX = 0;
         this.touch.joyY = 0;
@@ -623,18 +658,23 @@ export class ArpitCityEngine {
     const bindHold = (id, key) => {
       const el = document.getElementById(id);
       if (!el) return;
+      let holdId = null;
       el.addEventListener('pointerdown', (e) => {
         e.preventDefault();
+        e.stopPropagation();
+        holdId = e.pointerId;
+        try { el.setPointerCapture(e.pointerId); } catch {}
         this.touch[key] = true;
         el.classList.add('active');
       });
-      const end = () => {
+      const end = (e) => {
+        if (e && e.pointerId !== undefined && e.pointerId !== holdId) return;
+        holdId = null;
         this.touch[key] = false;
         el.classList.remove('active');
       };
       el.addEventListener('pointerup', end);
       el.addEventListener('pointercancel', end);
-      el.addEventListener('pointerleave', end);
     };
     bindHold('touch-gas', 'gas');
     bindHold('touch-brake', 'brake');
@@ -655,20 +695,24 @@ export class ArpitCityEngine {
 
     const fireBtn = document.getElementById('touch-fire');
     if (fireBtn) {
+      let fireId = null;
       fireBtn.addEventListener('pointerdown', (e) => {
         e.preventDefault();
         e.stopPropagation();
+        fireId = e.pointerId;
+        try { fireBtn.setPointerCapture(e.pointerId); } catch {}
         this.sound.unlock();
         this.combat.firing = true;
         fireBtn.classList.add('active');
       });
-      const stopFire = () => {
+      const stopFire = (e) => {
+        if (e && e.pointerId !== undefined && e.pointerId !== fireId) return;
+        fireId = null;
         this.combat.firing = false;
         fireBtn.classList.remove('active');
       };
       fireBtn.addEventListener('pointerup', stopFire);
       fireBtn.addEventListener('pointercancel', stopFire);
-      fireBtn.addEventListener('pointerleave', stopFire);
     }
 
     document.getElementById('touch-aim')?.addEventListener('click', () => {
@@ -927,7 +971,7 @@ export class ArpitCityEngine {
 
       // True spherical coordinates for full unrestricted 360° horizontal & vertical orbit
       const horiz = Math.cos(this.camPitch) * dist;
-      const targetPos = new THREE.Vector3(
+      this._camTargetPos.set(
         focusPos.x + Math.sin(this.camYaw) * horiz,
         Math.max(0.95, lookY + 0.65 + modeHeightAdd + Math.sin(this.camPitch) * dist),
         focusPos.z + Math.cos(this.camYaw) * horiz
@@ -935,11 +979,12 @@ export class ArpitCityEngine {
 
       // Keep camera outside buildings
       if (this.world?.resolveCircleCollision) {
-        this.world.resolveCircleCollision(targetPos, 0.9);
+        this.world.resolveCircleCollision(this._camTargetPos, 0.9);
       }
 
-      this.camPos.lerp(targetPos, Math.min(1, dt * (this.camDragging ? 14 : 7.5)));
-      this.camLook.lerp(new THREE.Vector3(focusPos.x, lookY, focusPos.z), Math.min(1, dt * 11));
+      this.camPos.lerp(this._camTargetPos, Math.min(1, dt * (this.camDragging ? 14 : 7.5)));
+      this._camTargetLook.set(focusPos.x, lookY, focusPos.z);
+      this.camLook.lerp(this._camTargetLook, Math.min(1, dt * 11));
 
       // Subtle dynamic speed FOV
       const targetFov = 62 + Math.min(8.5, Math.abs(this.activeVehicle.speed) * 0.24);
@@ -951,16 +996,17 @@ export class ArpitCityEngine {
       const dist = 6.2 * modeDistScale;
       const lookY = focusPos.y + 1.5;
       const horiz = Math.cos(this.camPitch) * dist;
-      const targetPos = new THREE.Vector3(
+      this._camTargetPos.set(
         focusPos.x + Math.sin(this.camYaw) * horiz,
         Math.max(0.95, lookY + 0.4 + modeHeightAdd * 0.5 + Math.sin(this.camPitch) * dist),
         focusPos.z + Math.cos(this.camYaw) * horiz
       );
       if (this.world?.resolveCircleCollision) {
-        this.world.resolveCircleCollision(targetPos, 0.8);
+        this.world.resolveCircleCollision(this._camTargetPos, 0.8);
       }
-      this.camPos.lerp(targetPos, Math.min(1, dt * (this.camDragging ? 14 : 8.5)));
-      this.camLook.lerp(new THREE.Vector3(focusPos.x, lookY, focusPos.z), Math.min(1, dt * 11));
+      this.camPos.lerp(this._camTargetPos, Math.min(1, dt * (this.camDragging ? 14 : 8.5)));
+      this._camTargetLook.set(focusPos.x, lookY, focusPos.z);
+      this.camLook.lerp(this._camTargetLook, Math.min(1, dt * 11));
       const isSniperAim = this.combat?.aiming && this.combat.currentWeapon?.id === 'sniper';
       const targetFootFov = isSniperAim ? 36 : this.combat?.aiming ? 50 : 62;
       if (Math.abs(this.camera.fov - targetFootFov) > 0.05) {
@@ -1103,6 +1149,7 @@ export class ArpitCityEngine {
 
   loop() {
     requestAnimationFrame(() => this.loop());
+    if (this.paused || this.contextLost) return;
     const now = performance.now();
     const rawDt = Math.max(0, Math.min(0.05, (now - this.lastTime) / 1000));
     this.lastTime = now;
@@ -1132,6 +1179,22 @@ export class ArpitCityEngine {
         focusPos = this.activeVehicle.root.position;
         focusHeading = this.activeVehicle.heading;
 
+        // Position the single shared headlight SpotLight on the active vehicle
+        const v = this.activeVehicle;
+        const sinH = Math.sin(v.heading);
+        const cosH = Math.cos(v.heading);
+        this.sharedHeadSpot.position.set(
+          focusPos.x + sinH * (v.spec.lightZ - 0.1),
+          focusPos.y + v.spec.lightY + 0.1,
+          focusPos.z + cosH * (v.spec.lightZ - 0.1)
+        );
+        this.sharedHeadTarget.position.set(
+          focusPos.x + sinH * (v.spec.lightZ + 18),
+          0,
+          focusPos.z + cosH * (v.spec.lightZ + 18)
+        );
+        this.sharedHeadSpot.intensity = nightFactor > 0.2 ? 32 * nightFactor : 0;
+
         // Speedometer HUD + live SVG RPM arc & condition bar
         const kmh = Math.round(Math.abs(this.activeVehicle.speed) * 3.6);
         document.getElementById('speed-value').textContent = String(kmh);
@@ -1158,6 +1221,7 @@ export class ArpitCityEngine {
           dmgInd.className = ok ? 'ind-dot on' : 'ind-dot warn';
         }
       } else {
+        this.sharedHeadSpot.intensity = 0;
         this.player.update(dt, input, this.camYaw, this.world);
         const onGrass = focusPos.x < -8 && focusPos.x > -52 && focusPos.z > 68 && focusPos.z < 112;
         this.sound.updateFootsteps(dt, this.player.speed, onGrass);
@@ -1219,7 +1283,11 @@ export class ArpitCityEngine {
       const mm = Math.floor((this.timeOfDay - hh) * 60);
       document.getElementById('clock-value').textContent = `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
 
-      this.renderMinimap(focusPos, focusHeading);
+      this.minimapAccum += rawDt;
+      if (this.minimapAccum >= 0.065) {
+        this.minimapAccum = 0;
+        this.renderMinimap(focusPos, focusHeading);
+      }
     }
 
     const aiCtx = {

@@ -524,8 +524,11 @@ export class CityWorld {
     g.add(sign);
     this.nightMaterials.push(signMat);
 
-    // Warm hanging bulb
-    const bulb = new THREE.PointLight('#ffcb77', 3.5, 12);
+    // Warm glowing hanging bulb (emissive mesh — zero shader light cost on mobile)
+    const bulb = new THREE.Mesh(
+      new THREE.SphereGeometry(0.16, 6, 6),
+      new THREE.MeshBasicMaterial({ color: '#ffdf9a' })
+    );
     bulb.position.set(0, 2.6, 0.6);
     g.add(bulb);
 
@@ -773,15 +776,11 @@ export class CityWorld {
     });
     this.scene.add(poleInst, headInst);
 
-    // Sparse real PointLights at central intersections for night ambiance (mobile friendly)
-    [
-      [0, 0], [60, 0], [-60, 0], [0, 60], [0, -60],
-    ].forEach(([lx, lz]) => {
-      const pl = new THREE.PointLight('#ffca72', 0, 38, 1.4);
-      pl.position.set(lx, 7.5, lz);
-      this.scene.add(pl);
-      this.lampLights.push(pl);
-    });
+    // Single central warm PointLight at night (mobile shader optimization; lamp heads stay emissive)
+    const centerPl = new THREE.PointLight('#ffca72', 0, 52, 1.3);
+    centerPl.position.set(0, 8.0, 0);
+    this.scene.add(centerPl);
+    this.lampLights.push(centerPl);
 
     // Trees along outer avenue corners
     for (const b of BLOCK_COORDS) {
@@ -867,21 +866,34 @@ export class CityWorld {
     const duskFactor = THREE.MathUtils.clamp(1 - Math.abs(elev) * 3.2, 0, 1);
     const nightFactor = 1 - dayFactor;
 
-    const sunDir = new THREE.Vector3(Math.cos(angle) * 0.75, Math.max(elev, -0.3), 0.42).normalize();
-    this.sunLight.position.copy(sunDir).multiplyScalar(150);
+    if (!this._sunDir) {
+      this._sunDir = new THREE.Vector3();
+      this._colSunBase = new THREE.Color('#fff0d1');
+      this._colSunDusk = new THREE.Color('#ff8c42');
+      this._colTopNight = new THREE.Color('#091122');
+      this._colTopDay = new THREE.Color('#2b6cb0');
+      this._colBotNight = new THREE.Color('#131d2e');
+      this._colBotDay = new THREE.Color('#d8e6f3');
+      this._colBotDusk = new THREE.Color('#f4a261');
+      this._topCol = new THREE.Color();
+      this._botCol = new THREE.Color();
+    }
+
+    this._sunDir.set(Math.cos(angle) * 0.75, Math.max(elev, -0.3), 0.42).normalize();
+    this.sunLight.position.copy(this._sunDir).multiplyScalar(150);
     this.sunLight.intensity = dayFactor * 1.45 + duskFactor * 0.45;
-    this.sunLight.color.set('#fff0d1').lerp(new THREE.Color('#ff8c42'), duskFactor * 0.75);
+    this.sunLight.color.copy(this._colSunBase).lerp(this._colSunDusk, duskFactor * 0.75);
     this.moonLight.intensity = nightFactor * 0.65;
     this.hemiLight.intensity = 0.22 + dayFactor * 0.46;
 
-    const topCol = new THREE.Color('#091122').lerp(new THREE.Color('#2b6cb0'), dayFactor);
-    const botCol = new THREE.Color('#131d2e').lerp(new THREE.Color('#d8e6f3'), dayFactor).lerp(new THREE.Color('#f4a261'), duskFactor * 0.72);
-    this.skyMat.uniforms.topColor.value.copy(topCol);
-    this.skyMat.uniforms.bottomColor.value.copy(botCol);
-    this.skyMat.uniforms.sunDir.value.copy(sunDir);
+    this._topCol.copy(this._colTopNight).lerp(this._colTopDay, dayFactor);
+    this._botCol.copy(this._colBotNight).lerp(this._colBotDay, dayFactor).lerp(this._colBotDusk, duskFactor * 0.72);
+    this.skyMat.uniforms.topColor.value.copy(this._topCol);
+    this.skyMat.uniforms.bottomColor.value.copy(this._botCol);
+    this.skyMat.uniforms.sunDir.value.copy(this._sunDir);
     if (this.skyMat.uniforms.uTime) this.skyMat.uniforms.uTime.value += dt;
     if (this.skyMat.uniforms.cloudOpacity) this.skyMat.uniforms.cloudOpacity.value = 0.08 + dayFactor * 0.36;
-    this.scene.fog.color.copy(botCol);
+    this.scene.fog.color.copy(this._botCol);
     this.scene.fog.density = 0.0038 + nightFactor * 0.0018;
 
     this.emissiveFacades.forEach((m) => {

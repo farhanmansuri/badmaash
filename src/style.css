@@ -31,12 +31,14 @@ body {
   color: var(--text);
   font-family: var(--font-ui);
   touch-action: none;
+  overscroll-behavior: none;
 }
 
 #game-canvas {
   display: block;
   width: 100vw;
   height: 100vh;
+  height: 100dvh;
 }
 
 .hidden {
@@ -1583,4 +1585,96 @@ body {
     font-size: 11.5px;
   }
 }
+
+/* ===================================================
+   ANDROID MOBILE GPU & LANDSCAPE OPTIMIZATIONS
+   =================================================== */
+@media (max-width: 768px), (max-height: 480px) {
+  .money-card,
+  .status-strip,
+  .icon-btn,
+  .mission-card,
+  .speedometer,
+  .weapon-hud,
+  .joystick-ring,
+  .touch-btn,
+  .interaction-prompt {
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+  }
+  .money-card,
+  .mission-card,
+  .speedometer,
+  .weapon-hud,
+  .icon-btn,
+  .touch-btn {
+    background: rgba(11, 16, 24, 0.86);
+  }
+  .joystick-ring {
+    background: rgba(10, 14, 20, 0.62);
+  }
+}
+
+@media (max-height: 480px) {
+  .minimap-shell {
+    width: 102px;
+    height: 102px;
+  }
+  .player-bars {
+    width: 102px;
+  }
+  .mission-card {
+    left: 122px;
+    top: max(8px, env(safe-area-inset-top));
+    bottom: auto;
+    max-width: 210px;
+    padding: 6px 10px;
+  }
+  .mission-desc {
+    display: none;
+  }
+  .hud-top-right {
+    gap: 4px;
+  }
+  .money-card {
+    font-size: 16px;
+    padding: 4px 10px;
+  }
+  .quick-actions .icon-btn {
+    width: 32px;
+    height: 32px;
+  }
+  .speedometer {
+    top: 122px;
+    right: max(10px, env(safe-area-inset-right));
+    padding: 6px 10px;
+    transform: scale(0.86);
+    transform-origin: top right;
+  }
+  .joystick-zone {
+    width: 108px;
+    height: 108px;
+  }
+  .joystick-ring {
+    width: 98px;
+    height: 98px;
+  }
+  .joystick-knob {
+    width: 42px;
+    height: 42px;
+  }
+  .touch-btn.pedal {
+    width: 54px;
+    height: 68px;
+  }
+  .touch-btn.pill {
+    width: 54px;
+    height: 54px;
+  }
+  .ww-container {
+    width: min(82vh, 270px);
+    height: min(82vh, 270px);
+  }
+}
+
 

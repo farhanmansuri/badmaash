@@ -276,13 +276,8 @@ export class VehicleEntity {
       });
     }
 
-    // Actual headlight cone beam for night driving (activated only for player vehicle)
-    this.headSpot = new THREE.SpotLight('#fff0c4', 0, 36, Math.PI / 5, 0.5, 1.4);
-    this.headSpot.position.set(0, spec.lightY + 0.1, spec.lightZ - 0.1);
-    this.headSpotTarget = new THREE.Object3D();
-    this.headSpotTarget.position.set(0, 0, spec.lightZ + 18);
-    this.root.add(this.headSpot, this.headSpotTarget);
-    this.headSpot.target = this.headSpotTarget;
+    // Shared headlight cone beam is managed by engine.js on the active vehicle only
+    this.headSpot = null;
 
     // Physics state
     this.speed = 0;
@@ -388,7 +383,7 @@ export class VehicleEntity {
 
     // Lights
     this.brakeMat.color.set(isBraking || throttle < 0 ? '#ff2a2a' : '#551212');
-    this.headSpot.intensity = nightFactor > 0.2 ? 32 * nightFactor : 0;
+    if (this.headSpot) this.headSpot.intensity = nightFactor > 0.2 ? 32 * nightFactor : 0;
     this.headlightMat.color.set(nightFactor > 0.2 ? '#fff8cc' : '#e2e8f0');
 
     const kmh = Math.abs(this.speed) * 3.6;

@@ -157,7 +157,19 @@ export class AssetManager {
         if (onProgress) onProgress(done / total, item.label);
       }
     };
-    await Promise.all(MODEL_MANIFEST.map(loadOne));
+    const concurrency = 4;
+    let cursor = 0;
+    const worker = async () => {
+      while (cursor < total) {
+        const item = MODEL_MANIFEST[cursor++];
+        await loadOne(item);
+      }
+    };
+    const workers = [];
+    for (let i = 0; i < Math.min(concurrency, total); i++) {
+      workers.push(worker());
+    }
+    await Promise.all(workers);
   }
 
   optimizeScene(root, key, fallbackTex) {
@@ -207,6 +219,9 @@ export class AssetManager {
 
         // Recover embedded texture as data: URI if GLTFLoader texture didn't decode in WebView
         if (fallbackTex && (!hasValidTextureImage(m.map) || key === 'player' || isMintPBR)) {
+          if (m.map && m.map !== fallbackTex && typeof m.map.dispose === 'function') {
+            m.map.dispose();
+          }
           m.map = fallbackTex;
           m.needsUpdate = true;
         }

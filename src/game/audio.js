@@ -202,7 +202,7 @@ export class SoundEngine {
   initSpatialTrafficAudio() {
     if (!this.ctx.createPanner) return;
     this.aiPanner = this.ctx.createPanner();
-    this.aiPanner.panningModel = 'HRTF';
+    this.aiPanner.panningModel = 'equalpower';
     this.aiPanner.distanceModel = 'inverse';
     this.aiPanner.refDistance = 5;
     this.aiPanner.maxDistance = 55;
