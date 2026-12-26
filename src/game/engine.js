@@ -264,7 +264,7 @@ export class ArpitCityEngine {
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, p.dpr));
     this.renderer.shadowMap.enabled = p.shadows;
     if (this.world?.sunLight) this.world.sunLight.castShadow = p.shadows;
-    this.camera.far = Math.max(480, p.fogFar + 140);
+    this.camera.far = Math.max(580, p.fogFar + 140);
     this.camera.updateProjectionMatrix();
     if (this.traffic) this.traffic.setTargetCount(p.traffic);
     if (this.peds) this.peds.setTargetCount(p.peds);
@@ -662,6 +662,7 @@ export class ArpitCityEngine {
       el.addEventListener('pointerdown', (e) => {
         e.preventDefault();
         e.stopPropagation();
+        if (holdId !== null) return;
         holdId = e.pointerId;
         try { el.setPointerCapture(e.pointerId); } catch {}
         this.touch[key] = true;
@@ -699,6 +700,7 @@ export class ArpitCityEngine {
       fireBtn.addEventListener('pointerdown', (e) => {
         e.preventDefault();
         e.stopPropagation();
+        if (fireId !== null) return;
         fireId = e.pointerId;
         try { fireBtn.setPointerCapture(e.pointerId); } catch {}
         this.sound.unlock();

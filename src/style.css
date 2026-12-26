@@ -1598,7 +1598,9 @@ body {
   .weapon-hud,
   .joystick-ring,
   .touch-btn,
-  .interaction-prompt {
+  .interaction-prompt,
+  .bar-row,
+  .weapon-wheel-overlay {
     backdrop-filter: none !important;
     -webkit-backdrop-filter: none !important;
   }
@@ -1624,9 +1626,10 @@ body {
     width: 102px;
   }
   .mission-card {
-    left: 122px;
+    left: max(122px, calc(114px + env(safe-area-inset-left)));
     top: max(8px, env(safe-area-inset-top));
     bottom: auto;
+    transform: none;
     max-width: 210px;
     padding: 6px 10px;
   }
