@@ -31,7 +31,7 @@ export class ArpitCityEngine {
     });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 0.92;
+    this.renderer.toneMappingExposure = 1.06;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = this.isTouchDevice ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
 
@@ -52,7 +52,7 @@ export class ArpitCityEngine {
     // Subtle PBR environment reflections for metallic cars & glass
     const pmrem = new THREE.PMREMGenerator(this.renderer);
     this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-    this.scene.environmentIntensity = 0.28;
+    this.scene.environmentIntensity = 0.42;
     pmrem.dispose();
 
     this.assets = new AssetManager();
@@ -264,7 +264,7 @@ export class ArpitCityEngine {
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, p.dpr));
     this.renderer.shadowMap.enabled = p.shadows;
     if (this.world?.sunLight) this.world.sunLight.castShadow = p.shadows;
-    this.camera.far = p.fogFar + 140;
+    this.camera.far = Math.max(480, p.fogFar + 140);
     this.camera.updateProjectionMatrix();
     if (this.traffic) this.traffic.setTargetCount(p.traffic);
     if (this.peds) this.peds.setTargetCount(p.peds);
@@ -840,7 +840,7 @@ export class ArpitCityEngine {
       this.player.setVisible(true);
     }
     this.activeVehicle.speed *= 0.25;
-    this.activeVehicle.headSpot.intensity = 0;
+    if (this.sharedHeadSpot) this.sharedHeadSpot.intensity = 0;
     this.activeVehicle = null;
     this.sound.playDoor(false);
     this.sound.updateEngine(0, false);

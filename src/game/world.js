@@ -130,6 +130,7 @@ export class CityWorld {
     this.sunLight.shadow.camera.top = d;
     this.sunLight.shadow.camera.bottom = -d;
     this.sunLight.shadow.bias = -0.0005;
+    this.sunLight.shadow.normalBias = 0.04;
     this.scene.add(this.sunLight);
 
     this.moonLight = new THREE.DirectionalLight('#7ea8e0', 0.0);
@@ -776,6 +777,38 @@ export class CityWorld {
     });
     this.scene.add(poleInst, headInst);
 
+    // Warm additive radial ground light pools under ALL street lamps (1 draw call, zero extra PointLights!)
+    const poolCanvas = document.createElement('canvas');
+    poolCanvas.width = 64;
+    poolCanvas.height = 64;
+    const pctx = poolCanvas.getContext('2d');
+    const pgrad = pctx.createRadialGradient(32, 32, 2, 32, 32, 32);
+    pgrad.addColorStop(0, 'rgba(255, 214, 130, 1)');
+    pgrad.addColorStop(0.45, 'rgba(255, 185, 90, 0.35)');
+    pgrad.addColorStop(1, 'rgba(255, 160, 60, 0)');
+    pctx.fillStyle = pgrad;
+    pctx.fillRect(0, 0, 64, 64);
+    const poolTex = new THREE.CanvasTexture(poolCanvas);
+    this.lampPoolMat = new THREE.MeshBasicMaterial({
+      map: poolTex,
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+    const poolInst = new THREE.InstancedMesh(
+      new THREE.PlaneGeometry(16, 16),
+      this.lampPoolMat,
+      lampPositions.length
+    );
+    lampPositions.forEach((lp, i) => {
+      dummy.position.set(lp.x + lp.armX * 0.7, 0.06, lp.z);
+      dummy.rotation.set(-Math.PI / 2, 0, 0);
+      dummy.updateMatrix();
+      poolInst.setMatrixAt(i, dummy.matrix);
+    });
+    this.scene.add(poolInst);
+
     // Single central warm PointLight at night (mobile shader optimization; lamp heads stay emissive)
     const centerPl = new THREE.PointLight('#ffca72', 0, 52, 1.3);
     centerPl.position.set(0, 8.0, 0);
@@ -881,30 +914,39 @@ export class CityWorld {
 
     this._sunDir.set(Math.cos(angle) * 0.75, Math.max(elev, -0.3), 0.42).normalize();
     this.sunLight.position.copy(this._sunDir).multiplyScalar(150);
-    this.sunLight.intensity = dayFactor * 1.45 + duskFactor * 0.45;
-    this.sunLight.color.copy(this._colSunBase).lerp(this._colSunDusk, duskFactor * 0.75);
-    this.moonLight.intensity = nightFactor * 0.65;
-    this.hemiLight.intensity = 0.22 + dayFactor * 0.46;
+    this.sunLight.intensity = dayFactor * 2.35 + duskFactor * 1.1;
+    this.sunLight.color.copy(this._colSunBase).lerp(this._colSunDusk, duskFactor * 0.78);
+    this.moonLight.intensity = nightFactor * 0.78;
+    this.hemiLight.intensity = 0.28 + dayFactor * 0.58;
 
     this._topCol.copy(this._colTopNight).lerp(this._colTopDay, dayFactor);
-    this._botCol.copy(this._colBotNight).lerp(this._colBotDay, dayFactor).lerp(this._colBotDusk, duskFactor * 0.72);
+    this._botCol.copy(this._colBotNight).lerp(this._colBotDay, dayFactor).lerp(this._colBotDusk, duskFactor * 0.78);
     this.skyMat.uniforms.topColor.value.copy(this._topCol);
     this.skyMat.uniforms.bottomColor.value.copy(this._botCol);
     this.skyMat.uniforms.sunDir.value.copy(this._sunDir);
+    if (this.skyMat.uniforms.sunColor) {
+      this.skyMat.uniforms.sunColor.value.copy(this.sunLight.color);
+    }
     if (this.skyMat.uniforms.uTime) this.skyMat.uniforms.uTime.value += dt;
-    if (this.skyMat.uniforms.cloudOpacity) this.skyMat.uniforms.cloudOpacity.value = 0.08 + dayFactor * 0.36;
+    if (this.skyMat.uniforms.cloudOpacity) this.skyMat.uniforms.cloudOpacity.value = 0.08 + dayFactor * 0.38;
     this.scene.fog.color.copy(this._botCol);
-    this.scene.fog.density = 0.0038 + nightFactor * 0.0018;
+    this.scene.fog.density = 0.0032 + nightFactor * 0.0016;
 
     this.emissiveFacades.forEach((m) => {
-      m.emissiveIntensity = nightFactor * 0.85 + duskFactor * 0.25;
+      m.emissiveIntensity = nightFactor * 0.92 + duskFactor * 0.28;
+    });
+    this.nightMaterials.forEach((m) => {
+      m.emissiveIntensity = nightFactor * 0.95 + duskFactor * 0.35;
     });
     this.lampBulbs.forEach((m) => {
-      m.emissiveIntensity = nightFactor * 2.2 + duskFactor * 0.9;
+      m.emissiveIntensity = nightFactor * 2.4 + duskFactor * 0.95;
     });
     this.lampLights.forEach((l) => {
-      l.intensity = nightFactor * 28 + duskFactor * 8;
+      l.intensity = nightFactor * 34 + duskFactor * 10;
     });
+    if (this.lampPoolMat) {
+      this.lampPoolMat.opacity = nightFactor * 0.28 + duskFactor * 0.08;
+    }
 
     return nightFactor;
   }
