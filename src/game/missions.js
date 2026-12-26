@@ -1,51 +1,9 @@
 import * as THREE from 'three';
+import { STORY_CHAPTERS } from './story.js';
 
 const SAVE_KEY = 'arpit_city_save_v2';
 
-export const MISSION_LIST = [
-  {
-    title: 'Express Auto Drop',
-    desc: 'Deliver commuter to Central Park Plaza',
-    x: -30,
-    z: 68,
-    reward: 750,
-  },
-  {
-    title: 'Chai Point Run',
-    desc: 'Pick up fresh masala chai at Bazaar corner',
-    x: 18,
-    z: 22,
-    reward: 600,
-  },
-  {
-    title: 'Bharat Fuel Supply',
-    desc: 'Rush spare parts to Bharat Petrol Pump',
-    x: 30,
-    z: -24,
-    reward: 900,
-  },
-  {
-    title: 'IT Plaza Courier',
-    desc: 'Deliver urgent parcel to East IT Plaza',
-    x: 90,
-    z: 0,
-    reward: 1100,
-  },
-  {
-    title: 'Garage Service Pickup',
-    desc: 'Check in at Badmaash Auto Garage',
-    x: -30,
-    z: -22,
-    reward: 850,
-  },
-  {
-    title: 'Dhaba Night Feast',
-    desc: 'Deliver hot tiffins to Sharma Dhaba',
-    x: -18,
-    z: 22,
-    reward: 700,
-  },
-];
+export const MISSION_LIST = STORY_CHAPTERS;
 
 export class MissionEconomySystem {
   constructor(scene) {
@@ -86,12 +44,13 @@ export class MissionEconomySystem {
           money: typeof parsed.money === 'number' ? parsed.money : 2500,
           missionIdx: typeof parsed.missionIdx === 'number' ? parsed.missionIdx % MISSION_LIST.length : 0,
           completed: parsed.completed || 0,
+          storyDone: Boolean(parsed.storyDone),
         };
       }
     } catch {
       // Ignore storage failures
     }
-    return { money: 2500, missionIdx: 0, completed: 0 };
+    return { money: 2500, missionIdx: 0, completed: 0, storyDone: false };
   }
 
   saveState() {
@@ -103,7 +62,7 @@ export class MissionEconomySystem {
   }
 
   reset() {
-    this.state = { money: 2500, missionIdx: 0, completed: 0 };
+    this.state = { money: 2500, missionIdx: 0, completed: 0, storyDone: false };
     this.saveState();
     this.placeBeacon();
   }
@@ -141,13 +100,17 @@ export class MissionEconomySystem {
     if (dist < 6.2) {
       const fastBonus = this.jobTimer > 0 ? 300 : 0;
       const totalReward = m.reward + fastBonus;
+      const finishedChapter = m;
+      const wasLastChapter = (this.state.missionIdx % MISSION_LIST.length) === MISSION_LIST.length - 1;
+      if (wasLastChapter) this.state.storyDone = true;
+
       this.addMoney(totalReward);
       this.state.completed++;
       this.state.missionIdx = (this.state.missionIdx + 1) % MISSION_LIST.length;
       this.saveState();
       this.placeBeacon();
       if (sound) sound.playMissionComplete ? sound.playMissionComplete() : sound.playCash();
-      if (onComplete) onComplete(totalReward, this.currentMission, fastBonus);
+      if (onComplete) onComplete(totalReward, this.currentMission, fastBonus, finishedChapter, wasLastChapter);
     }
     return dist;
   }

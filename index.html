@@ -75,7 +75,7 @@
           </button>
           <button id="menu-new" class="menu-btn" type="button"><span>New Game</span></button>
           <button id="menu-freeroam" class="menu-btn" type="button"><span>Free Roam</span></button>
-          <button id="menu-missions" class="menu-btn" type="button"><span>Missions</span></button>
+          <button id="menu-missions" class="menu-btn" type="button"><span>Story Mode</span></button>
           <button id="menu-garage" class="menu-btn" type="button"><span>Garage</span></button>
           <button id="menu-settings" class="menu-btn" type="button"><span>Settings</span></button>
           <button id="menu-exit" class="menu-btn subtle" type="button"><span>Exit Game</span></button>
@@ -319,6 +319,25 @@
       <!-- Crosshair & Damage Flash -->
       <div id="crosshair" class="crosshair hidden"></div>
       <div id="damage-flash" class="damage-flash"></div>
+
+      <!-- Cinematic Story Mode Dialogue Bar -->
+      <div id="story-dialog" class="story-dialog hidden" aria-live="polite">
+        <div class="sd-card">
+          <div id="sd-avatar" class="sd-avatar">RB</div>
+          <div class="sd-body">
+            <div id="sd-eyebrow" class="sd-eyebrow">CHAPTER 1 / 6 • NAYA SHEHER</div>
+            <div class="sd-head">
+              <span id="sd-speaker" class="sd-speaker">Raju Bhai</span>
+              <span id="sd-role" class="sd-role">Bazaar Boss</span>
+            </div>
+            <p id="sd-text" class="sd-text"></p>
+          </div>
+          <div class="sd-actions">
+            <button id="sd-next" class="sd-btn primary" type="button">NEXT ▶</button>
+            <button id="sd-skip" class="sd-btn" type="button">SKIP</button>
+          </div>
+        </div>
+      </div>
 
       <!-- Wasted / Busted Overlay -->
       <div id="respawn-overlay" class="respawn-overlay hidden">

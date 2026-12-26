@@ -10,6 +10,7 @@ import { SoundEngine } from './audio.js';
 import { CombatSystem, WEAPON_SPECS } from './combat.js';
 import { PoliceWantedSystem } from './police.js';
 import { WeaponWheel } from './weaponWheel.js';
+import { StoryDirector, STORY_CHAPTERS } from './story.js';
 
 const QUALITY_PRESETS = {
   low: { dpr: 1.0, shadows: false, traffic: 6, peds: 6, fogFar: 260 },
@@ -177,6 +178,7 @@ export class ArpitCityEngine {
       this.showToast(`Officer Down! +₹${cash}`);
     };
     this.missions = new MissionEconomySystem(this.scene);
+    this.story = new StoryDirector();
     this.sirenTimer = 0;
     this.sirenHigh = true;
     this.respawning = false;
@@ -259,8 +261,15 @@ export class ArpitCityEngine {
     }
     if (openGarage) {
       document.getElementById('garage-modal')?.classList.remove('hidden');
+    } else if (freeRoam) {
+      this.showToast('Free Roam — Apni Marzi, Apna Sheher!');
     } else {
-      this.showToast(freeRoam ? 'Free Roam — Apni Marzi, Apna Sheher!' : 'BADMAASH — Apni Marzi... Apna Sheher...');
+      const ch = this.missions.currentMission;
+      const idx = (this.missions.state.missionIdx % STORY_CHAPTERS.length) + 1;
+      if (this.story && ch?.intro) {
+        this.story.playLines(`CHAPTER ${idx} / ${STORY_CHAPTERS.length} • ${ch.title.toUpperCase()}`, ch.intro);
+      }
+      this.showToast(`Chapter ${idx}: ${ch.title}`);
     }
   }
 
@@ -928,6 +937,9 @@ export class ArpitCityEngine {
 
   updateMissionHUD(dist) {
     const m = this.missions.currentMission;
+    const chNum = (this.missions.state.missionIdx % STORY_CHAPTERS.length) + 1;
+    const eyebrow = document.querySelector('#mission-card .mission-eyebrow');
+    if (eyebrow) eyebrow.textContent = `CHAPTER ${chNum} / ${STORY_CHAPTERS.length}`;
     document.getElementById('mission-title').textContent = m.title;
     document.getElementById('mission-desc').textContent = m.desc;
     const tLeft = Math.ceil(this.missions.jobTimer || 0);
@@ -1278,10 +1290,32 @@ export class ArpitCityEngine {
         touchInt?.classList.add('hidden');
       }
 
-      // Mission beacon check
-      const dist = this.missions.update(dt, focusPos, this.sound, (reward, _next, fastBonus) => {
+      // Mission / Story Mode chapter check
+      const dist = this.missions.update(dt, focusPos, this.sound, (reward, nextCh, fastBonus, finishedCh, wasLast) => {
         this.updateMoneyHUD();
-        this.showToast(fastBonus > 0 ? `Job Complete! +₹${reward} (Fast Bonus!)` : `Job Complete! +₹${reward}`);
+        if (finishedCh?.clearWantedOnComplete) {
+          this.police.clearWanted();
+        } else if (finishedCh?.wantedOnComplete > 0) {
+          this.police.reportCrime(finishedCh.wantedOnComplete);
+        }
+        this.showToast(
+          wasLast
+            ? `Story Complete! +₹${reward}`
+            : fastBonus > 0
+              ? `Chapter Clear! +₹${reward} (Fast Bonus!)`
+              : `Chapter Clear! +₹${reward}`
+        );
+        if (this.story && finishedCh?.outro) {
+          const finLabel = wasLast ? 'FINALE COMPLETE' : `CHAPTER ${finishedCh.id} / ${STORY_CHAPTERS.length} CLEAR`;
+          this.story.playLines(finLabel, finishedCh.outro, () => {
+            if (!wasLast && nextCh?.intro) {
+              this.story.playLines(
+                `CHAPTER ${nextCh.id} / ${STORY_CHAPTERS.length} • ${nextCh.title.toUpperCase()}`,
+                nextCh.intro
+              );
+            }
+          });
+        }
       });
       this.updateMissionHUD(dist);
 
