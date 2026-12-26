@@ -1,0 +1,15 @@
+{
+  "appId": "com.badmaash.game",
+  "appName": "BADMAASH",
+  "webDir": "dist",
+  "backgroundColor": "#08090c",
+  "android": {
+    "backgroundColor": "#08090c",
+    "allowMixedContent": false,
+    "captureInput": true,
+    "webContentsDebuggingEnabled": false
+  },
+  "server": {
+    "androidScheme": "https"
+  }
+}
