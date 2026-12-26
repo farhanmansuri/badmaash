@@ -19,10 +19,10 @@ export function getDistrictName(x, z) {
   if (x >= -10 && x <= 75 && z >= -10 && z <= 75) return 'Commercial Bazaar';
   if (x < -10 && z > 55) return 'Central Park Plaza';
   if (x >= -10 && z < -10) return 'Petrol Highway';
-  if (x < -10 && z < -10) return 'Arpit Auto Garage';
+  if (x < -10 && z < -10) return 'Badmaash Auto Garage';
   if (x < -10 && z >= -10) return 'Residential Colony';
   if (x > 65) return 'IT Office Plaza';
-  return 'Arpit City Center';
+  return 'Badmaash City Center';
 }
 
 export class CityWorld {
@@ -601,7 +601,7 @@ export class CityWorld {
 
   buildAutoGarage(bx, bz) {
     this.buildDetailedBuilding(bx, bz - 10, 26, 14, 8.5, 0, {
-      shopTitle: 'ARPIT GARAGE',
+      shopTitle: 'BADMAASH GARAGE',
       shopSub: 'Repair • Paint • Tuning',
       shopBg: '#1e293b',
     });

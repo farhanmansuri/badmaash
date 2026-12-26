@@ -33,7 +33,7 @@ export const MISSION_LIST = [
   },
   {
     title: 'Garage Service Pickup',
-    desc: 'Check in at Arpit Auto Garage',
+    desc: 'Check in at Badmaash Auto Garage',
     x: -30,
     z: -22,
     reward: 850,

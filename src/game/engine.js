@@ -92,6 +92,20 @@ export class ArpitCityEngine {
     const barEl = document.getElementById('loading-bar');
     const startBtn = document.getElementById('start-btn');
 
+    const LOADING_TIPS = [
+      'Explore the city your way.',
+      'Discover hidden locations.',
+      'Drive, ride, and explore.',
+      'Build your own story.',
+      'The city is yours.',
+    ];
+    let tipIdx = 0;
+    const tipEl = document.getElementById('loading-tip');
+    const tipTimer = setInterval(() => {
+      tipIdx = (tipIdx + 1) % LOADING_TIPS.length;
+      if (tipEl) tipEl.textContent = LOADING_TIPS[tipIdx];
+    }, 2400);
+
     await this.assets.loadAll((progress, label) => {
       const pct = Math.round(progress * 100);
       if (statusEl) statusEl.textContent = `Loading ${label}...`;
@@ -99,7 +113,7 @@ export class ArpitCityEngine {
       if (barEl) barEl.style.width = `${pct}%`;
     });
 
-    if (statusEl) statusEl.textContent = 'Building Arpit City...';
+    if (statusEl) statusEl.textContent = 'Building BADMAASH...';
     this.world = new CityWorld(this.scene, this.assets);
     this.player = new PlayerController(this.assets, this.scene);
     this.combat = new CombatSystem(this.scene, this.player);
@@ -128,10 +142,16 @@ export class ArpitCityEngine {
     this.updateMoneyHUD();
     this.updateMissionHUD(0);
 
-    if (statusEl) statusEl.textContent = 'Ready to explore!';
+    if (statusEl) statusEl.textContent = 'Ready';
     if (pctEl) pctEl.textContent = '100%';
     if (barEl) barEl.style.width = '100%';
-    startBtn?.classList.remove('hidden');
+    clearInterval(tipTimer);
+
+    // Transition smoothly from cinematic loading screen to BADMAASH Main Menu
+    setTimeout(() => {
+      document.getElementById('loading-screen')?.classList.add('hidden');
+      document.getElementById('main-menu')?.classList.remove('hidden');
+    }, 350);
 
     // Start live preview render loop right away
     this.lastTime = performance.now();
@@ -146,8 +166,15 @@ export class ArpitCityEngine {
     return veh;
   }
 
-  start() {
+  start({ freeRoam = false, reset = false, openGarage = false } = {}) {
     this.sound.unlock();
+    if (reset) {
+      this.missions.reset();
+      this.police.clearWanted();
+      this.player.health = 100;
+      this.updateMoneyHUD();
+      this.updateMissionHUD(0);
+    }
     this.started = true;
     // Snap chase camera right behind the player immediately
     const fp = this.player.root.position;
@@ -162,13 +189,19 @@ export class ArpitCityEngine {
     this.camera.position.copy(this.camPos);
     this.camera.lookAt(this.camLook);
     document.getElementById('loading-screen')?.classList.add('hidden');
+    document.getElementById('main-menu')?.classList.add('hidden');
     document.getElementById('hud')?.classList.remove('hidden');
+    document.getElementById('mission-card')?.classList.toggle('hidden', freeRoam);
     if (this.isTouchDevice) {
       document.getElementById('mobile-controls')?.classList.add('visible');
       const chk = document.getElementById('toggle-touch');
       if (chk) chk.checked = true;
     }
-    this.showToast('Welcome to Arpit City! Press F near any vehicle to drive.');
+    if (openGarage) {
+      document.getElementById('garage-modal')?.classList.remove('hidden');
+    } else {
+      this.showToast(freeRoam ? 'Free Roam — Apni Marzi, Apna Sheher!' : 'BADMAASH — Apni Marzi... Apna Sheher...');
+    }
   }
 
   applyQuality(level) {
@@ -198,7 +231,20 @@ export class ArpitCityEngine {
   bindUI() {
     window.addEventListener('resize', () => this.handleResize());
 
-    document.getElementById('start-btn')?.addEventListener('click', () => this.start());
+    document.getElementById('menu-continue')?.addEventListener('click', () => this.start());
+    document.getElementById('menu-new')?.addEventListener('click', () => this.start({ reset: true }));
+    document.getElementById('menu-freeroam')?.addEventListener('click', () => this.start({ freeRoam: true }));
+    document.getElementById('menu-missions')?.addEventListener('click', () => this.start({ freeRoam: false }));
+    document.getElementById('menu-garage')?.addEventListener('click', () => this.start({ openGarage: true }));
+    document.getElementById('menu-settings')?.addEventListener('click', () => {
+      document.getElementById('settings-modal')?.classList.remove('hidden');
+    });
+    document.getElementById('menu-exit')?.addEventListener('click', () => {
+      this.started = false;
+      document.getElementById('hud')?.classList.add('hidden');
+      document.getElementById('main-menu')?.classList.remove('hidden');
+      this.showToast('Returned to BADMAASH menu');
+    });
 
     document.getElementById('btn-garage')?.addEventListener('click', () => {
       document.getElementById('garage-modal')?.classList.remove('hidden');
@@ -405,7 +451,7 @@ export class ArpitCityEngine {
       this.updateWeaponHUD();
       overlay?.classList.add('hidden');
       this.respawning = false;
-      this.showToast('Back in Arpit City! Stay safe.');
+      this.showToast('Back in BADMAASH! Apni Marzi... Apna Sheher...');
     }, 2200);
   }
 

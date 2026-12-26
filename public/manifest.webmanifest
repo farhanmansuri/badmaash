@@ -1,0 +1,18 @@
+{
+  "name": "BADMAASH — Apni Marzi... Apna Sheher...",
+  "short_name": "BADMAASH",
+  "description": "A cinematic 3D Indian open-world city sandbox game for Android mobile and desktop browsers.",
+  "start_url": "/",
+  "display": "fullscreen",
+  "orientation": "any",
+  "background_color": "#08090c",
+  "theme_color": "#08090c",
+  "icons": [
+    {
+      "src": "/brand/icon.jpg",
+      "sizes": "1024x1024",
+      "type": "image/jpeg",
+      "purpose": "any maskable"
+    }
+  ]
+}
