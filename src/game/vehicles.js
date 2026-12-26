@@ -139,6 +139,29 @@ export const VEHICLE_SPECS = [
     },
   },
   {
+    id: 'cafe_racer',
+    name: 'Café Racer GT',
+    type: 'Classic Bike',
+    length: 2.15,
+    rotY: 0,
+    maxSpeed: 32,
+    accel: 18,
+    brake: 24,
+    steerRate: 3.1,
+    radius: 0.95,
+    fuelBurn: 0.006,
+    lightY: 0.78,
+    lightZ: 0.88,
+    riderConfig: {
+      seatOffset: { x: 0, y: 0.16, z: -0.26 },
+      lean: 0.36,
+      armTarget: { x: 0.3, y: -0.34, z: 0.88 },
+      foreArmTarget: { x: 0.1, y: -0.14, z: 0.97 },
+      thighTarget: { x: 0.3, y: -0.36, z: 0.86 },
+      calfTarget: { x: 0.08, y: -0.86, z: -0.46 },
+    },
+  },
+  {
     id: 'food_truck',
     name: 'Chaat Food Truck',
     type: 'Street Vendor',
@@ -225,7 +248,7 @@ export class VehicleEntity {
     // Headlights & brake lights
     this.headlightMat = new THREE.MeshBasicMaterial({ color: '#fff8db' });
     this.brakeMat = new THREE.MeshBasicMaterial({ color: '#6b1212' });
-    const isTwoWheeler = spec.id === 'scooter' || spec.id === 'motorcycle';
+    const isTwoWheeler = Boolean(spec.riderConfig);
     if (isTwoWheeler) {
       const hl = new THREE.Mesh(new THREE.SphereGeometry(0.042, 8, 8), this.headlightMat);
       hl.position.set(0, spec.lightY, spec.lightZ);

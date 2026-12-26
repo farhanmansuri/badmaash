@@ -148,6 +148,7 @@ export class ArpitCityEngine {
     this.spawnVehicle('auto_rickshaw', 4, 19, 0);
     this.spawnVehicle('scooter', 4, 12, 0.25);
     this.spawnVehicle('motorcycle', 4, 26, -0.1);
+    this.spawnVehicle('cafe_racer', -3.5, 16, 0.15);
     this.spawnVehicle('ferrari', -4, 24, 0);
     this.spawnVehicle('taxi', 24, 3.5, Math.PI * 0.5);
     this.spawnVehicle('food_truck', 36, -4, -Math.PI * 0.5);

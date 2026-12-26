@@ -27,6 +27,7 @@ export const MODEL_MANIFEST = [
   { key: 'animal_dog', url: '/models/animal_dog.glb', label: 'Street Dog' },
   { key: 'animal_cat', url: '/models/animal_cat.glb', label: 'City Cat' },
   { key: 'animal_cow', url: '/models/animal_cow.glb', label: 'Indian Street Cow' },
+  { key: 'cafe_racer', url: '/models/cafe_racer.glb', label: 'Green Café Racer Motorcycle' },
 ];
 
 // Authentic fallback tints only used if a WebView blocks embedded blob/imageBitmap textures
@@ -55,6 +56,7 @@ const FALLBACK_COLORS = {
   animal_dog: '#b08968',
   animal_cat: '#d4a373',
   animal_cow: '#f5f0e6',
+  cafe_racer: '#14532d',
 };
 
 function hasValidTextureImage(tex) {

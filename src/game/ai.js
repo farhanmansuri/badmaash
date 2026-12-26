@@ -3,7 +3,7 @@ import { BLOCK_COORDS, LANE_OFFSET, ROAD_COORDS, WORLD_HALF } from './world.js';
 import { getVehicleSpec } from './vehicles.js';
 import { createContactShadowTexture } from './textures.js';
 
-const TRAFFIC_POOL = ['auto_rickshaw', 'taxi', 'suv', 'sedan_sport', 'scooter', 'motorcycle', 'food_truck', 'indian_bus'];
+const TRAFFIC_POOL = ['auto_rickshaw', 'taxi', 'suv', 'sedan_sport', 'scooter', 'motorcycle', 'cafe_racer', 'food_truck', 'indian_bus'];
 const CIVILIAN_NPC_POOL = ['npc_male_casual', 'npc_walker', 'npc_woman', 'npc_man', 'npc_biz_woman'];
 
 const CLOTHING_TINTS = [
@@ -130,7 +130,7 @@ function createSeatedRider(assets, id, spec, idx) {
   aimBone('RightForeArm', 'RightHand', f.x, f.y, f.z);
 
   // Attach fitted helmet directly to the Head bone on two-wheelers
-  if ((id === 'motorcycle' || id === 'scooter') && bones.Head) {
+  if ((id === 'motorcycle' || id === 'scooter' || id === 'cafe_racer') && bones.Head) {
     const helmet = new THREE.Mesh(
       new THREE.SphereGeometry(0.125, 12, 10),
       new THREE.MeshStandardMaterial({
@@ -196,7 +196,7 @@ export class TrafficManager {
     root.add(model);
 
     // Attach properly seated rigged civilian rider/driver on bikes, scooters & autos
-    if (id === 'motorcycle' || id === 'scooter' || id === 'auto_rickshaw') {
+    if (id === 'motorcycle' || id === 'scooter' || id === 'cafe_racer' || id === 'auto_rickshaw') {
       const riderGroup = createSeatedRider(this.assets, id, spec, idx);
       if (riderGroup) root.add(riderGroup);
     }
