@@ -17,6 +17,17 @@ const CLOTHING_TINTS = [
   '#ffedd5',
 ];
 
+function lerpAngle(current, target, t) {
+  let diff = target - current;
+  while (diff > Math.PI) diff -= Math.PI * 2;
+  while (diff < -Math.PI) diff += Math.PI * 2;
+  return current + diff * t;
+}
+
+function damp(current, target, rate, dt) {
+  return THREE.MathUtils.lerp(current, target, 1 - Math.exp(-rate * dt));
+}
+
 export class TrafficManager {
   constructor(assets, scene, world, maxCount = 12) {
     this.assets = assets;
@@ -201,27 +212,35 @@ export class TrafficManager {
 }
 
 export class PedestrianManager {
-  constructor(assets, scene, maxCount = 12) {
+  constructor(assets, scene, maxCount = 14) {
     this.assets = assets;
     this.scene = scene;
     this.peds = [];
     this.vendors = [];
+    this.frameCount = 0;
     this.shadowTex = createContactShadowTexture();
+    this.shopSpots = [
+      { x: 18, z: 20.5, label: 'chai' },
+      { x: -19, z: 21.5, label: 'dhaba' },
+      { x: 30, z: -26, label: 'petrol' },
+      { x: -30, z: -26, label: 'garage' },
+    ];
     this.spawnVendors();
     this.spawnInitial(maxCount);
   }
 
   /**
    * Place realistic stationary civilian shopkeepers & vendors at Chai Point, Sharma Dhaba,
-   * Bharat Petrol Pump, and Arpit Auto Garage.
+   * Bharat Petrol Pump, and Badmaash Auto Garage.
    */
   spawnVendors() {
     const spots = [
-      { key: 'npc_male_casual', x: 18, z: 20.5, rotY: 0, tint: '#fef3c7' },          // Chai Point vendor
-      { key: 'npc_man', x: -19, z: 21.5, rotY: 0, tint: '#ffedd5' },         // Sharma Dhaba vendor
-      { key: 'npc_biz_woman', x: 30, z: -26, rotY: 0, tint: '#e0f2fe' },     // Bharat Petrol attendant
-      { key: 'npc_man', x: -30, z: -26, rotY: 0, tint: '#dcfce7' },          // Arpit Garage mechanic
-      { key: 'npc_woman', x: 16, z: 23, rotY: 2.2, tint: '#fce7f3' },        // Bazaar customer
+      { key: 'npc_male_casual', x: 18, z: 20.5, rotY: 0, tint: '#fef3c7' },   // Chai Point vendor
+      { key: 'npc_man', x: -19, z: 21.5, rotY: 0, tint: '#ffedd5' },          // Sharma Dhaba vendor
+      { key: 'npc_biz_woman', x: 30, z: -26, rotY: 0, tint: '#e0f2fe' },      // Bharat Petrol attendant
+      { key: 'npc_man', x: -30, z: -26, rotY: 0, tint: '#dcfce7' },           // Badmaash Garage mechanic
+      { key: 'npc_woman', x: 16, z: 23, rotY: 2.2, tint: '#fce7f3' },         // Bazaar customer
+      { key: 'npc_walker', x: -17, z: 23.2, rotY: 0.4, tint: '#ede9fe' },     // Dhaba patron
     ];
     for (const s of spots) {
       if (!this.assets.has(s.key)) continue;
@@ -249,7 +268,14 @@ export class PedestrianManager {
       root.position.set(s.x, 0.24, s.z);
       root.rotation.y = s.rotY;
       this.scene.add(root);
-      this.vendors.push({ root, model, phase: Math.random() * Math.PI * 2 });
+      this.vendors.push({
+        root,
+        model,
+        baseRotY: s.rotY,
+        phase: Math.random() * Math.PI * 2,
+        lookTimer: 1.5 + Math.random() * 3.5,
+        lookOffset: 0,
+      });
     }
   }
 
@@ -295,6 +321,8 @@ export class PedestrianManager {
     const side = idx % 4 < 2 ? 1 : -1;
     const startX = axis === 'x' ? bx + ((idx * 9) % 34) - 17 : bx + side * edgeOff;
     const startZ = axis === 'z' ? bz + ((idx * 9) % 34) - 17 : bz + side * edgeOff;
+    const dir = Math.random() > 0.5 ? 1 : -1;
+    const initialHeading = axis === 'x' ? (dir > 0 ? Math.PI / 2 : -Math.PI / 2) : (dir > 0 ? 0 : Math.PI);
 
     const root = new THREE.Group();
     root.add(model);
@@ -309,6 +337,7 @@ export class PedestrianManager {
     root.add(sh);
 
     root.position.set(startX, 0.24, startZ);
+    root.rotation.y = initialHeading;
     this.scene.add(root);
 
     this.peds.push({
@@ -317,10 +346,23 @@ export class PedestrianManager {
       bx,
       bz,
       axis,
-      dir: Math.random() > 0.5 ? 1 : -1,
-      speed: 1.5 + Math.random() * 0.65,
+      dir,
+      baseSpeed: 1.45 + Math.random() * 0.65,
+      curSpeed: 0,
+      heading: initialHeading,
+      targetHeading: initialHeading,
       edgeOff,
       phase: Math.random() * Math.PI * 2,
+      state: 'walk', // walk | idle | talk | shop | avoid_vehicle | panic | horn_react
+      stateTimer: 5 + Math.random() * 8,
+      panicTimer: 0,
+      hornTimer: 0,
+      fleeDirX: 1,
+      fleeDirZ: 0,
+      lookOffset: 0,
+      strideBob: 0,
+      swayZ: 0,
+      leanX: 0,
     });
   }
 
@@ -331,63 +373,285 @@ export class PedestrianManager {
       const d = Math.hypot(dx, dz);
       if (d < radius) {
         p.panicTimer = 6.5 + Math.random() * 3.5;
+        p.state = 'panic';
         p.fleeDirX = d > 0.01 ? dx / d : 1;
         p.fleeDirZ = d > 0.01 ? dz / d : 0;
       }
     }
   }
 
-  update(dt, playerPos) {
-    // Subtle alive breathing/talking sway on stationary shopkeepers & vendors
+  reactToHorn(originX, originZ, radius = 22) {
+    for (const p of this.peds) {
+      if (p.panicTimer > 0) continue;
+      const dx = p.root.position.x - originX;
+      const dz = p.root.position.z - originZ;
+      const d = Math.hypot(dx, dz);
+      if (d < radius) {
+        p.hornTimer = 1.8 + Math.random() * 1.4;
+        p.state = 'horn_react';
+        p.fleeDirX = d > 0.01 ? dx / d : 1;
+        p.fleeDirZ = d > 0.01 ? dz / d : 0;
+        if (d < 8.5) {
+          // Hurry aside slightly when honked right next to them
+          p.targetHeading = Math.atan2(p.fleeDirX, p.fleeDirZ);
+        } else {
+          // Look toward the horn
+          p.targetHeading = Math.atan2(-dx, -dz);
+        }
+      }
+    }
+  }
+
+  update(dt, playerPos, extra = {}) {
+    this.frameCount++;
+    const timeOfDay = typeof extra.timeOfDay === 'number' ? extra.timeOfDay : 14;
+    const isNight = timeOfDay < 5.5 || timeOfDay > 21.5;
+    const todSpeedScale = isNight ? 0.78 : 1.0;
+    const trafficCars = extra.trafficCars || null;
+    const playerVehicle = extra.playerVehicle || null;
+
+    // Alive breathing, subtle talking gesture sway, and player-facing turn on vendors/shopkeepers
     for (const v of this.vendors) {
-      v.phase += dt * 1.6;
-      v.model.rotation.z = Math.sin(v.phase) * 0.015;
+      const dist = Math.hypot(v.root.position.x - playerPos.x, v.root.position.z - playerPos.z);
+      if (dist > 90) continue;
+      v.phase += dt * (isNight ? 1.25 : 1.85);
+      v.lookTimer -= dt;
+      if (dist < 6.0) {
+        const want = Math.atan2(playerPos.x - v.root.position.x, playerPos.z - v.root.position.z);
+        v.root.rotation.y = lerpAngle(v.root.rotation.y, want, Math.min(1, dt * 3.5));
+      } else {
+        if (v.lookTimer <= 0) {
+          v.lookTimer = 2.4 + Math.random() * 3.8;
+          v.lookOffset = (Math.random() - 0.5) * 0.55;
+        }
+        v.root.rotation.y = lerpAngle(v.root.rotation.y, v.baseRotY + v.lookOffset, Math.min(1, dt * 1.4));
+      }
+      v.model.position.y = Math.sin(v.phase * 1.3) * 0.012;
+      v.model.rotation.z = Math.sin(v.phase) * 0.018;
+      v.model.rotation.x = Math.sin(v.phase * 0.7) * 0.012;
     }
 
-    // Diverse civilian sidewalk pedestrians with panic flee + recovery
-    for (const p of this.peds) {
+    // Diverse civilian sidewalk pedestrians with smooth state machine, separation & LOD
+    const n = this.peds.length;
+    for (let i = 0; i < n; i++) {
+      const p = this.peds[i];
+      const dxp = p.root.position.x - playerPos.x;
+      const dzp = p.root.position.z - playerPos.z;
+      const distToPlayer = Math.hypot(dxp, dzp);
+
+      // Distance-based LOD tiers
+      const isNear = distToPlayer < 45;
+      const isMid = distToPlayer >= 45 && distToPlayer < 85;
+      const updatePose = isNear || (isMid && (this.frameCount + i) % 2 === 0);
+
+      let targetSpeed = 0;
+      let moveX = 0;
+      let moveZ = 0;
+
+      // 1) Panic flee from gunfire / danger
       if (p.panicTimer > 0) {
         p.panicTimer -= dt;
-        const fleeSpeed = 4.9;
-        p.root.position.x = THREE.MathUtils.clamp(
-          p.root.position.x + p.fleeDirX * fleeSpeed * dt,
-          -WORLD_HALF + 8,
-          WORLD_HALF - 8
-        );
-        p.root.position.z = THREE.MathUtils.clamp(
-          p.root.position.z + p.fleeDirZ * fleeSpeed * dt,
-          -WORLD_HALF + 8,
-          WORLD_HALF - 8
-        );
-        p.root.rotation.y = Math.atan2(p.fleeDirX, p.fleeDirZ);
-        p.phase += dt * 15;
-        p.model.position.y = Math.abs(Math.sin(p.phase)) * 0.09;
-        p.model.rotation.z = Math.sin(p.phase) * 0.075;
-        continue;
+        p.state = 'panic';
+        targetSpeed = 4.9;
+        moveX = p.fleeDirX;
+        moveZ = p.fleeDirZ;
+        p.targetHeading = Math.atan2(moveX, moveZ);
+        if (p.panicTimer <= 0) {
+          p.state = 'walk';
+          p.stateTimer = 4 + Math.random() * 5;
+        }
+      } else if (p.hornTimer > 0) {
+        // 2) Horn reaction: step aside if very close, otherwise pause and glance toward horn
+        p.hornTimer -= dt;
+        p.state = 'horn_react';
+        targetSpeed = 1.9;
+        moveX = p.fleeDirX;
+        moveZ = p.fleeDirZ;
+        if (p.hornTimer <= 0) {
+          p.state = 'walk';
+          p.stateTimer = 3.5 + Math.random() * 4;
+        }
+      } else {
+        // 3) Vehicle proximity awareness (step aside / yield instead of walking into bumpers)
+        let vehicleNear = false;
+        let vPushX = 0;
+        let vPushZ = 0;
+        if (playerVehicle && Math.abs(playerVehicle.speed) > 1.5) {
+          const dVx = p.root.position.x - playerVehicle.root.position.x;
+          const dVz = p.root.position.z - playerVehicle.root.position.z;
+          const dV = Math.hypot(dVx, dVz);
+          if (dV < 5.8 && dV > 0.01) {
+            vehicleNear = true;
+            vPushX = dVx / dV;
+            vPushZ = dVz / dV;
+          }
+        }
+        if (!vehicleNear && trafficCars && isNear) {
+          for (let j = 0; j < trafficCars.length; j++) {
+            const c = trafficCars[j];
+            if (c.speed < 1.2) continue;
+            const dVx = p.root.position.x - c.root.position.x;
+            const dVz = p.root.position.z - c.root.position.z;
+            const dV = Math.hypot(dVx, dVz);
+            if (dV < 4.6 && dV > 0.01) {
+              vehicleNear = true;
+              vPushX = dVx / dV;
+              vPushZ = dVz / dV;
+              break;
+            }
+          }
+        }
+
+        if (vehicleNear) {
+          p.state = 'avoid_vehicle';
+          targetSpeed = 0.65;
+          moveX = vPushX;
+          moveZ = vPushZ;
+          p.targetHeading = Math.atan2(-vPushX, -vPushZ);
+        } else if (distToPlayer < 2.6) {
+          // Pause politely and glance toward the player
+          p.state = 'idle';
+          targetSpeed = 0;
+          p.targetHeading = Math.atan2(-dxp, -dzp);
+        } else {
+          // 4) Normal daily-life state machine
+          p.stateTimer -= dt;
+          if (p.stateTimer <= 0) {
+            const r = Math.random();
+            if (p.state === 'walk') {
+              // Occasionally pause to look around, browse a shop, or chat
+              let nearShop = false;
+              for (const s of this.shopSpots) {
+                if (Math.hypot(p.root.position.x - s.x, p.root.position.z - s.z) < 12) {
+                  nearShop = true;
+                  break;
+                }
+              }
+              if (nearShop && r < 0.45) {
+                p.state = 'shop';
+                p.stateTimer = 3.2 + Math.random() * 3.5;
+              } else if (r < (isNight ? 0.35 : 0.22)) {
+                p.state = 'idle';
+                p.stateTimer = 2.0 + Math.random() * 3.0;
+                p.lookOffset = (Math.random() - 0.5) * 1.1;
+              } else if (r < 0.34) {
+                p.state = 'talk';
+                p.stateTimer = 2.6 + Math.random() * 3.4;
+              } else {
+                p.state = 'walk';
+                p.stateTimer = 6.0 + Math.random() * 9.0;
+              }
+            } else {
+              p.state = 'walk';
+              p.stateTimer = 6.5 + Math.random() * 10.0;
+            }
+          }
+
+          if (p.state === 'walk') {
+            targetSpeed = p.baseSpeed * todSpeedScale;
+            if (p.axis === 'x') {
+              if (Math.abs(p.root.position.x - p.bx) > 20) p.dir *= -1;
+              moveX = p.dir;
+              moveZ = 0;
+              p.targetHeading = p.dir > 0 ? Math.PI / 2 : -Math.PI / 2;
+            } else {
+              if (Math.abs(p.root.position.z - p.bz) > 20) p.dir *= -1;
+              moveX = 0;
+              moveZ = p.dir;
+              p.targetHeading = p.dir > 0 ? 0 : Math.PI;
+            }
+          } else if (p.state === 'idle') {
+            targetSpeed = 0;
+            p.targetHeading = p.heading + p.lookOffset * dt * 0.6;
+          } else if (p.state === 'shop') {
+            targetSpeed = 0;
+          } else if (p.state === 'talk') {
+            targetSpeed = 0;
+          }
+        }
       }
 
-      const distToPlayer = Math.hypot(
-        p.root.position.x - playerPos.x,
-        p.root.position.z - playerPos.z
-      );
+      // Smooth velocity acceleration/deceleration & natural turning radius
+      const accelRate = targetSpeed > p.curSpeed ? 5.2 : 7.5;
+      p.curSpeed = damp(p.curSpeed, targetSpeed, accelRate, dt);
+      p.heading = lerpAngle(p.heading, p.targetHeading, Math.min(1, dt * (p.state === 'panic' ? 9.0 : 5.2)));
+      p.root.rotation.y = p.heading;
 
-      const pause = distToPlayer < 2.8;
-      if (!pause) {
-        if (p.axis === 'x') {
-          p.root.position.x += p.dir * p.speed * dt;
-          if (Math.abs(p.root.position.x - p.bx) > 20) p.dir *= -1;
-          p.root.rotation.y = p.dir > 0 ? Math.PI / 2 : -Math.PI / 2;
-        } else {
-          p.root.position.z += p.dir * p.speed * dt;
-          if (Math.abs(p.root.position.z - p.bz) > 20) p.dir *= -1;
-          p.root.rotation.y = p.dir > 0 ? 0 : Math.PI;
+      if (p.curSpeed > 0.04) {
+        const len = Math.hypot(moveX, moveZ);
+        if (len > 0.001) {
+          p.root.position.x = THREE.MathUtils.clamp(
+            p.root.position.x + (moveX / len) * p.curSpeed * dt,
+            -WORLD_HALF + 8,
+            WORLD_HALF - 8
+          );
+          p.root.position.z = THREE.MathUtils.clamp(
+            p.root.position.z + (moveZ / len) * p.curSpeed * dt,
+            -WORLD_HALF + 8,
+            WORLD_HALF - 8
+          );
         }
-        p.phase += dt * (p.speed * 4.2);
-        p.model.position.y = Math.abs(Math.sin(p.phase)) * 0.05;
-        p.model.rotation.z = Math.sin(p.phase) * 0.035;
-      } else {
-        p.model.position.y = THREE.MathUtils.lerp(p.model.position.y, 0, Math.min(1, dt * 8));
-        p.model.rotation.z = THREE.MathUtils.lerp(p.model.rotation.z, 0, Math.min(1, dt * 8));
+      }
+
+      // Lightweight NPC-to-NPC separation (prevents overlapping clones)
+      if (isNear && (this.frameCount + i) % 2 === 0) {
+        for (let j = i + 1; j < n; j++) {
+          const o = this.peds[j];
+          const sx = p.root.position.x - o.root.position.x;
+          const sz = p.root.position.z - o.root.position.z;
+          const dSq = sx * sx + sz * sz;
+          if (dSq > 0.001 && dSq < 1.25 * 1.25) {
+            const d = Math.sqrt(dSq);
+            const push = (1.25 - d) * 0.25;
+            const nx = sx / d;
+            const nz = sz / d;
+            p.root.position.x += nx * push;
+            p.root.position.z += nz * push;
+            o.root.position.x -= nx * push;
+            o.root.position.z -= nz * push;
+          }
+        }
+      }
+
+      // Smooth blended procedural animation (zero snapping, zero sliding)
+      if (updatePose) {
+        let wantBob = 0;
+        let wantSway = 0;
+        let wantLean = 0;
+        if (p.state === 'panic') {
+          p.phase += dt * 15.0;
+          wantBob = Math.abs(Math.sin(p.phase)) * 0.095;
+          wantSway = Math.sin(p.phase) * 0.075;
+          wantLean = 0.14;
+        } else if (p.curSpeed > 0.12) {
+          p.phase += dt * (p.curSpeed * 4.4);
+          const amp = Math.min(1, p.curSpeed / 1.8);
+          wantBob = Math.abs(Math.sin(p.phase)) * 0.05 * amp;
+          wantSway = Math.sin(p.phase) * 0.036 * amp;
+          wantLean = 0.045 * amp;
+        } else if (p.state === 'talk') {
+          p.phase += dt * 3.1;
+          wantBob = Math.sin(p.phase * 1.4) * 0.015;
+          wantSway = Math.sin(p.phase) * 0.038;
+          wantLean = Math.sin(p.phase * 0.9) * 0.03;
+        } else if (p.state === 'shop') {
+          p.phase += dt * 1.5;
+          wantBob = Math.sin(p.phase) * 0.01;
+          wantSway = Math.sin(p.phase * 0.7) * 0.016;
+          wantLean = 0.065;
+        } else {
+          // Subtle idle breathing
+          p.phase += dt * 1.65;
+          wantBob = Math.sin(p.phase) * 0.011;
+          wantSway = Math.sin(p.phase * 0.6) * 0.012;
+          wantLean = 0;
+        }
+        p.strideBob = damp(p.strideBob, wantBob, 11, dt);
+        p.swayZ = damp(p.swayZ, wantSway, 10, dt);
+        p.leanX = damp(p.leanX, wantLean, 9, dt);
+        p.model.position.y = p.strideBob;
+        p.model.rotation.z = p.swayZ;
+        p.model.rotation.x = p.leanX;
       }
     }
   }
@@ -399,6 +663,7 @@ export class AnimalManager {
     this.scene = scene;
     this.birds = [];
     this.animals = [];
+    this.frameCount = 0;
     this.shadowTex = createContactShadowTexture();
     this.spawnBirds();
     this.spawnGroundAnimals();
@@ -406,7 +671,14 @@ export class AnimalManager {
 
   spawnBirds() {
     const birdKeys = ['bird_stork', 'bird_parrot'];
-    for (let i = 0; i < 8; i++) {
+    const perchSpots = [
+      { x: -28, z: 86 },
+      { x: -22, z: 92 },
+      { x: 14, z: 26 },
+      { x: -12, z: 22 },
+      { x: 26, z: -20 },
+    ];
+    for (let i = 0; i < 10; i++) {
       const key = birdKeys[i % birdKeys.length];
       if (!this.assets.has(key)) continue;
       const model = this.assets.instantiateNormalized(key, {
@@ -420,40 +692,57 @@ export class AnimalManager {
       this.scene.add(root);
 
       let mixer = null;
+      let action = null;
       const clips = this.assets.getAnimations(key);
       if (clips.length > 0) {
         mixer = new THREE.AnimationMixer(model);
-        const act = mixer.clipAction(clips[0]);
-        act.timeScale = 0.85 + Math.random() * 0.45;
-        act.play();
+        action = mixer.clipAction(clips[0]);
+        action.timeScale = 0.85 + Math.random() * 0.45;
+        action.play();
       }
 
+      const perch = perchSpots[i % perchSpots.length];
       this.birds.push({
         root,
+        model,
         mixer,
-        centerX: (i % 2 === 0 ? -15 : 22) + (Math.random() - 0.5) * 40,
-        centerZ: (i < 4 ? 10 : -20) + (Math.random() - 0.5) * 50,
-        radius: 18 + Math.random() * 24,
-        height: 15 + Math.random() * 14,
+        action,
+        baseTimeScale: action ? action.timeScale : 1,
+        centerX: (i % 2 === 0 ? -15 : 22) + (Math.random() - 0.5) * 38,
+        centerZ: (i < 5 ? 12 : -18) + (Math.random() - 0.5) * 48,
+        radius: 17 + Math.random() * 24,
+        cruiseHeight: 14 + Math.random() * 14,
+        height: 14 + Math.random() * 14,
         speed: 0.28 + Math.random() * 0.22,
         angle: Math.random() * Math.PI * 2,
+        state: 'fly', // fly | descend | peck | takeoff | startle
+        stateTimer: 8 + Math.random() * 14,
+        perchX: perch.x + (Math.random() - 0.5) * 5,
+        perchZ: perch.z + (Math.random() - 0.5) * 5,
+        heading: 0,
+        phase: Math.random() * Math.PI * 2,
+        startleTimer: 0,
+        fleeVX: 0,
+        fleeVZ: 0,
       });
     }
   }
 
   spawnGroundAnimals() {
     const specs = [
-      // Friendly street dogs roaming Bazaar & sidewalks
-      { key: 'animal_dog', h: 0.62, x: 14, z: 24, bx: 18, bz: 24, axis: 'x', range: 9, spd: 1.4 },
-      { key: 'animal_dog', h: 0.58, x: -24, z: 72, bx: -24, bz: 72, axis: 'z', range: 11, spd: 1.6 },
-      { key: 'animal_dog', h: 0.6, x: 38, z: -22, bx: 38, bz: -22, axis: 'x', range: 8, spd: 1.3 },
-      // City cats prowling near stalls & residential alleys
-      { key: 'animal_cat', h: 0.38, x: 20, z: 18, bx: 20, bz: 18, axis: 'x', range: 5.5, spd: 0.9 },
-      { key: 'animal_cat', h: 0.36, x: -16, z: 18, bx: -16, bz: 18, axis: 'z', range: 5.5, spd: 0.95 },
-      { key: 'animal_cat', h: 0.38, x: -34, z: -18, bx: -34, bz: -18, axis: 'x', range: 6, spd: 0.85 },
-      // Iconic Indian street cows near Central Park & residential lane
-      { key: 'animal_cow', h: 1.42, x: -18, z: 78, bx: -22, bz: 78, axis: 'x', range: 10, spd: 0.72 },
-      { key: 'animal_cow', h: 1.38, x: -38, z: 98, bx: -38, bz: 98, axis: 'z', range: 9, spd: 0.68 },
+      // Friendly Indian street dogs in small groups near Bazaar, Park & Petrol Pump
+      { type: 'dog', key: 'animal_dog', h: 0.62, x: 14, z: 24, bx: 18, bz: 24, axis: 'x', range: 9, spd: 1.45 },
+      { type: 'dog', key: 'animal_dog', h: 0.58, x: 16.5, z: 25.5, bx: 18, bz: 25.5, axis: 'x', range: 8, spd: 1.35 },
+      { type: 'dog', key: 'animal_dog', h: 0.59, x: -24, z: 72, bx: -24, bz: 72, axis: 'z', range: 11, spd: 1.6 },
+      { type: 'dog', key: 'animal_dog', h: 0.6, x: 38, z: -22, bx: 38, bz: -22, axis: 'x', range: 8, spd: 1.3 },
+      // City cats prowling quietly near food stalls & residential alleys
+      { type: 'cat', key: 'animal_cat', h: 0.38, x: 20, z: 18, bx: 20, bz: 18, axis: 'x', range: 5.5, spd: 0.9 },
+      { type: 'cat', key: 'animal_cat', h: 0.36, x: -16, z: 18, bx: -16, bz: 18, axis: 'z', range: 5.5, spd: 0.95 },
+      { type: 'cat', key: 'animal_cat', h: 0.38, x: -34, z: -18, bx: -34, bz: -18, axis: 'x', range: 6, spd: 0.85 },
+      // Iconic Indian street cows grazing calmly near Central Park & residential lane
+      { type: 'cow', key: 'animal_cow', h: 1.42, x: -18, z: 78, bx: -22, bz: 78, axis: 'x', range: 10, spd: 0.72 },
+      { type: 'cow', key: 'animal_cow', h: 1.38, x: -38, z: 98, bx: -38, bz: 98, axis: 'z', range: 9, spd: 0.68 },
+      { type: 'cow', key: 'animal_cow', h: 1.4, x: -29, z: 88, bx: -29, bz: 88, axis: 'x', range: 8, spd: 0.64 },
     ];
 
     for (const s of specs) {
@@ -472,55 +761,332 @@ export class AnimalManager {
       sh.position.y = 0.03;
       root.add(sh);
 
+      const dir = Math.random() > 0.5 ? 1 : -1;
+      const initHeading = s.axis === 'x' ? (dir > 0 ? Math.PI / 2 : -Math.PI / 2) : (dir > 0 ? 0 : Math.PI);
       root.position.set(s.x, 0.24, s.z);
+      root.rotation.y = initHeading;
       this.scene.add(root);
 
       this.animals.push({
+        type: s.type,
         root,
         model,
         bx: s.bx,
         bz: s.bz,
         axis: s.axis,
         range: s.range,
-        speed: s.spd,
-        dir: Math.random() > 0.5 ? 1 : -1,
+        baseSpeed: s.spd,
+        curSpeed: 0,
+        dir,
+        heading: initHeading,
+        targetHeading: initHeading,
         phase: Math.random() * Math.PI * 2,
+        state: 'walk', // walk | sniff | graze | look | rest | flee | yield
+        stateTimer: 4 + Math.random() * 6,
+        fleeTimer: 0,
+        fleeDirX: 1,
+        fleeDirZ: 0,
+        bodyY: 0,
+        pitchX: 0,
+        swayZ: 0,
       });
     }
   }
 
-  update(dt, playerPos) {
-    // Update soaring animated birds
+  /**
+   * Startle birds into immediate takeoff/dispersal and make dogs/cats flee
+   * or cows calmly step aside on gunfire, honking, or fast nearby vehicles.
+   */
+  triggerStartle(originX, originZ, radius = 32) {
     for (const b of this.birds) {
-      b.angle += b.speed * dt;
-      const nx = b.centerX + Math.cos(b.angle) * b.radius;
-      const nz = b.centerZ + Math.sin(b.angle) * b.radius;
-      b.root.position.set(nx, b.height + Math.sin(b.angle * 2) * 1.4, nz);
-      // Tangent heading along circular flight path
-      b.root.rotation.y = Math.atan2(-Math.sin(b.angle), Math.cos(b.angle));
-      if (b.mixer) b.mixer.update(dt);
+      const dx = b.root.position.x - originX;
+      const dz = b.root.position.z - originZ;
+      const d = Math.hypot(dx, dz);
+      if (d < radius + 12) {
+        b.state = 'startle';
+        b.startleTimer = 4.0 + Math.random() * 2.5;
+        const len = Math.max(0.01, d);
+        b.fleeVX = (dx / len) * 11.5;
+        b.fleeVZ = (dz / len) * 11.5;
+        if (b.action) b.action.timeScale = 1.65;
+      }
     }
 
-    // Update dogs, cats & Indian street cows
     for (const a of this.animals) {
-      const dist = Math.hypot(a.root.position.x - playerPos.x, a.root.position.z - playerPos.z);
-      const pause = dist < 2.2;
-      if (!pause) {
-        if (a.axis === 'x') {
-          a.root.position.x += a.dir * a.speed * dt;
-          if (Math.abs(a.root.position.x - a.bx) > a.range) a.dir *= -1;
-          a.root.rotation.y = a.dir > 0 ? Math.PI / 2 : -Math.PI / 2;
+      const dx = a.root.position.x - originX;
+      const dz = a.root.position.z - originZ;
+      const d = Math.hypot(dx, dz);
+      if (d < radius) {
+        const len = Math.max(0.01, d);
+        a.fleeDirX = dx / len;
+        a.fleeDirZ = dz / len;
+        if (a.type === 'cow') {
+          a.state = 'yield';
+          a.fleeTimer = 2.6 + Math.random() * 1.4;
         } else {
-          a.root.position.z += a.dir * a.speed * dt;
-          if (Math.abs(a.root.position.z - a.bz) > a.range) a.dir *= -1;
-          a.root.rotation.y = a.dir > 0 ? 0 : Math.PI;
+          a.state = 'flee';
+          a.fleeTimer = 4.2 + Math.random() * 2.5;
         }
-        a.phase += dt * (a.speed * 5.2);
-        a.model.position.y = Math.abs(Math.sin(a.phase)) * 0.04;
-        a.model.rotation.z = Math.sin(a.phase) * 0.03;
+      }
+    }
+  }
+
+  update(dt, playerPos, extra = {}) {
+    this.frameCount++;
+    const playerVehicle = extra.playerVehicle || null;
+    const trafficCars = extra.trafficCars || null;
+
+    // 1) Update birds with real AnimationMixer wing-flap clips + takeoff/peck/startle states
+    for (let i = 0; i < this.birds.length; i++) {
+      const b = this.birds[i];
+      const dist = Math.hypot(b.root.position.x - playerPos.x, b.root.position.z - playerPos.z);
+
+      // Distance-based AnimationMixer LOD
+      const mixerStep = dist < 60 ? 1 : dist < 110 ? 2 : 4;
+      const updateMixer = b.mixer && (this.frameCount + i) % mixerStep === 0;
+
+      if (b.state === 'startle') {
+        b.startleTimer -= dt;
+        b.root.position.x += b.fleeVX * dt;
+        b.root.position.z += b.fleeVZ * dt;
+        b.height = damp(b.height, b.cruiseHeight + 6, 2.2, dt);
+        b.root.position.y = b.height;
+        b.heading = lerpAngle(b.heading, Math.atan2(b.fleeVX, b.fleeVZ), Math.min(1, dt * 6));
+        b.root.rotation.y = b.heading;
+        b.model.rotation.z = damp(b.model.rotation.z, 0.25, 4, dt);
+        b.model.rotation.x = damp(b.model.rotation.x, -0.14, 4, dt);
+        if (b.startleTimer <= 0) {
+          b.state = 'fly';
+          b.stateTimer = 10 + Math.random() * 10;
+          b.centerX = THREE.MathUtils.clamp(b.root.position.x, -95, 95);
+          b.centerZ = THREE.MathUtils.clamp(b.root.position.z, -95, 95);
+          if (b.action) b.action.timeScale = b.baseTimeScale;
+        }
+      } else if (b.state === 'fly') {
+        b.angle += b.speed * dt;
+        const nx = b.centerX + Math.cos(b.angle) * b.radius;
+        const nz = b.centerZ + Math.sin(b.angle) * b.radius;
+        b.height = damp(b.height, b.cruiseHeight + Math.sin(b.angle * 2) * 1.4, 2.0, dt);
+        b.root.position.set(nx, b.height, nz);
+        const wantHeading = Math.atan2(-Math.sin(b.angle), Math.cos(b.angle));
+        b.heading = lerpAngle(b.heading, wantHeading, Math.min(1, dt * 4));
+        b.root.rotation.y = b.heading;
+        b.model.rotation.z = damp(b.model.rotation.z, 0.16, 3, dt); // subtle bank into circle
+        b.model.rotation.x = damp(b.model.rotation.x, 0, 3, dt);
+        b.stateTimer -= dt;
+        if (b.stateTimer <= 0 && dist < 85) {
+          b.state = 'descend';
+        }
+      } else if (b.state === 'descend') {
+        const dx = b.perchX - b.root.position.x;
+        const dz = b.perchZ - b.root.position.z;
+        const d = Math.hypot(dx, dz);
+        if (d > 1.2) {
+          const step = Math.min(d, 7.5 * dt);
+          b.root.position.x += (dx / d) * step;
+          b.root.position.z += (dz / d) * step;
+          b.heading = lerpAngle(b.heading, Math.atan2(dx, dz), Math.min(1, dt * 4));
+          b.root.rotation.y = b.heading;
+        }
+        b.height = damp(b.height, 0.42, 1.35, dt);
+        b.root.position.y = b.height;
+        b.model.rotation.x = damp(b.model.rotation.x, 0.18, 4, dt);
+        b.model.rotation.z = damp(b.model.rotation.z, 0, 4, dt);
+        if (b.height < 0.72 && d < 2.2) {
+          b.state = 'peck';
+          b.stateTimer = 4.0 + Math.random() * 5.0;
+          if (b.action) b.action.timeScale = 0.12;
+        }
+      } else if (b.state === 'peck') {
+        b.stateTimer -= dt;
+        b.phase += dt * 5.5;
+        b.root.position.y = 0.34 + Math.max(0, Math.sin(b.phase * 0.7)) * 0.04;
+        // Pecking nod & occasional hop
+        b.model.rotation.x = Math.max(0, Math.sin(b.phase)) * 0.48;
+        b.model.rotation.z = Math.sin(b.phase * 0.35) * 0.05;
+        // Startle away if player walks/drives close
+        if (dist < 6.5 || b.stateTimer <= 0) {
+          b.state = 'takeoff';
+          if (b.action) b.action.timeScale = 1.55;
+        }
+      } else if (b.state === 'takeoff') {
+        b.height = damp(b.height, b.cruiseHeight, 1.8, dt);
+        b.root.position.y = b.height;
+        b.root.position.x += Math.sin(b.heading) * 6.5 * dt;
+        b.root.position.z += Math.cos(b.heading) * 6.5 * dt;
+        b.model.rotation.x = damp(b.model.rotation.x, -0.22, 4, dt);
+        if (b.height > b.cruiseHeight - 1.5) {
+          b.state = 'fly';
+          b.stateTimer = 10 + Math.random() * 12;
+          if (b.action) b.action.timeScale = b.baseTimeScale;
+        }
+      }
+
+      if (updateMixer) b.mixer.update(dt * mixerStep);
+    }
+
+    // 2) Update dogs, cats & Indian street cows with smooth procedural state machines & LOD
+    for (let i = 0; i < this.animals.length; i++) {
+      const a = this.animals[i];
+      const dxp = a.root.position.x - playerPos.x;
+      const dzp = a.root.position.z - playerPos.z;
+      const dist = Math.hypot(dxp, dzp);
+      const isNear = dist < 48;
+      const isMid = dist >= 48 && dist < 85;
+      const updatePose = isNear || (isMid && (this.frameCount + i) % 2 === 0);
+
+      let targetSpeed = 0;
+      let moveX = 0;
+      let moveZ = 0;
+
+      if (a.fleeTimer > 0) {
+        a.fleeTimer -= dt;
+        targetSpeed = a.type === 'cow' ? 1.35 : a.type === 'dog' ? 4.3 : 3.9;
+        moveX = a.fleeDirX;
+        moveZ = a.fleeDirZ;
+        a.targetHeading = Math.atan2(moveX, moveZ);
+        if (a.fleeTimer <= 0) {
+          a.state = 'walk';
+          a.stateTimer = 4 + Math.random() * 5;
+        }
       } else {
-        a.model.position.y = THREE.MathUtils.lerp(a.model.position.y, 0, Math.min(1, dt * 8));
-        a.model.rotation.z = THREE.MathUtils.lerp(a.model.rotation.z, 0, Math.min(1, dt * 8));
+        // React calmly to close moving vehicles
+        let vehicleNear = false;
+        if (playerVehicle && Math.abs(playerVehicle.speed) > 1.8) {
+          const dvx = a.root.position.x - playerVehicle.root.position.x;
+          const dvz = a.root.position.z - playerVehicle.root.position.z;
+          const dv = Math.hypot(dvx, dvz);
+          if (dv < 6.2 && dv > 0.01) {
+            vehicleNear = true;
+            a.fleeDirX = dvx / dv;
+            a.fleeDirZ = dvz / dv;
+            a.state = a.type === 'cow' ? 'yield' : 'flee';
+            a.fleeTimer = a.type === 'cow' ? 2.0 : 3.2;
+          }
+        }
+        if (!vehicleNear && trafficCars && isNear) {
+          for (let j = 0; j < trafficCars.length; j++) {
+            const c = trafficCars[j];
+            if (c.speed < 1.5) continue;
+            const dvx = a.root.position.x - c.root.position.x;
+            const dvz = a.root.position.z - c.root.position.z;
+            const dv = Math.hypot(dvx, dvz);
+            if (dv < 4.5 && dv > 0.01) {
+              a.fleeDirX = dvx / dv;
+              a.fleeDirZ = dvz / dv;
+              a.state = a.type === 'cow' ? 'yield' : 'flee';
+              a.fleeTimer = 1.8;
+              break;
+            }
+          }
+        }
+
+        if (dist < 2.2) {
+          // Calmly pause & glance toward player
+          a.state = a.type === 'cow' ? 'rest' : 'look';
+          targetSpeed = 0;
+          a.targetHeading = Math.atan2(-dxp, -dzp);
+        } else {
+          a.stateTimer -= dt;
+          if (a.stateTimer <= 0) {
+            const r = Math.random();
+            if (a.state === 'walk') {
+              if (a.type === 'dog') {
+                a.state = r < 0.55 ? 'sniff' : 'rest';
+                a.stateTimer = 2.6 + Math.random() * 3.2;
+              } else if (a.type === 'cat') {
+                a.state = r < 0.5 ? 'look' : 'rest';
+                a.stateTimer = 2.8 + Math.random() * 3.8;
+              } else {
+                a.state = r < 0.65 ? 'graze' : 'rest';
+                a.stateTimer = 4.2 + Math.random() * 4.5;
+              }
+            } else {
+              a.state = 'walk';
+              a.stateTimer = 5.5 + Math.random() * 8.0;
+            }
+          }
+
+          if (a.state === 'walk') {
+            targetSpeed = a.baseSpeed;
+            if (a.axis === 'x') {
+              if (Math.abs(a.root.position.x - a.bx) > a.range) a.dir *= -1;
+              moveX = a.dir;
+              moveZ = 0;
+              a.targetHeading = a.dir > 0 ? Math.PI / 2 : -Math.PI / 2;
+            } else {
+              if (Math.abs(a.root.position.z - a.bz) > a.range) a.dir *= -1;
+              moveX = 0;
+              moveZ = a.dir;
+              a.targetHeading = a.dir > 0 ? 0 : Math.PI;
+            }
+          }
+        }
+      }
+
+      a.curSpeed = damp(a.curSpeed, targetSpeed, targetSpeed > a.curSpeed ? 5.0 : 7.0, dt);
+      a.heading = lerpAngle(a.heading, a.targetHeading, Math.min(1, dt * (a.state === 'flee' ? 8.5 : 4.2)));
+      a.root.rotation.y = a.heading;
+
+      if (a.curSpeed > 0.03) {
+        const len = Math.hypot(moveX, moveZ);
+        if (len > 0.001) {
+          a.root.position.x = THREE.MathUtils.clamp(
+            a.root.position.x + (moveX / len) * a.curSpeed * dt,
+            -WORLD_HALF + 8,
+            WORLD_HALF - 8
+          );
+          a.root.position.z = THREE.MathUtils.clamp(
+            a.root.position.z + (moveZ / len) * a.curSpeed * dt,
+            -WORLD_HALF + 8,
+            WORLD_HALF - 8
+          );
+        }
+      }
+
+      if (updatePose) {
+        let wantY = 0;
+        let wantPitch = 0;
+        let wantSway = 0;
+
+        if (a.state === 'flee') {
+          a.phase += dt * (a.type === 'dog' ? 14 : 13);
+          wantY = Math.abs(Math.sin(a.phase)) * 0.075;
+          wantPitch = 0.08;
+          wantSway = Math.sin(a.phase) * 0.06;
+        } else if (a.curSpeed > 0.1) {
+          a.phase += dt * (a.curSpeed * (a.type === 'cow' ? 3.2 : 5.4));
+          const bobAmp = a.type === 'cow' ? 0.028 : 0.04;
+          wantY = Math.abs(Math.sin(a.phase)) * bobAmp;
+          wantSway = Math.sin(a.phase) * (a.type === 'cow' ? 0.022 : 0.035);
+          wantPitch = 0;
+        } else if (a.state === 'sniff') {
+          a.phase += dt * 4.5;
+          wantY = -0.02;
+          wantPitch = 0.23 + Math.sin(a.phase) * 0.04;
+          wantSway = Math.sin(a.phase * 0.6) * 0.025;
+        } else if (a.state === 'graze') {
+          a.phase += dt * 2.2;
+          wantY = -0.015;
+          wantPitch = 0.2 + Math.sin(a.phase) * 0.045;
+          wantSway = Math.sin(a.phase * 0.45) * 0.015;
+        } else if (a.state === 'rest') {
+          a.phase += dt * 1.4;
+          wantY = a.type === 'cow' ? -0.06 : -0.055;
+          wantSway = Math.sin(a.phase) * 0.012;
+          wantPitch = 0;
+        } else if (a.state === 'look') {
+          a.phase += dt * 1.8;
+          wantY = Math.sin(a.phase) * 0.008;
+          wantSway = Math.sin(a.phase * 0.7) * 0.02;
+        }
+
+        a.bodyY = damp(a.bodyY, wantY, 8, dt);
+        a.pitchX = damp(a.pitchX, wantPitch, 7, dt);
+        a.swayZ = damp(a.swayZ, wantSway, 8, dt);
+        a.model.position.y = a.bodyY;
+        a.model.rotation.x = a.pitchX;
+        a.model.rotation.z = a.swayZ;
       }
     }
   }

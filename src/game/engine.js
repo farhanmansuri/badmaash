@@ -465,8 +465,12 @@ export class ArpitCityEngine {
 
       if (code === 'KeyF') this.toggleVehicle();
       else if (code === 'KeyE') this.triggerInteract();
-      else if (code === 'KeyH') this.sound.playHorn();
-      else if (code === 'KeyG') {
+      else if (code === 'KeyH') {
+        this.sound.playHorn();
+        const fp = this.activeVehicle ? this.activeVehicle.root.position : this.player.root.position;
+        this.peds.reactToHorn(fp.x, fp.z, 22);
+        this.animals?.triggerStartle(fp.x, fp.z, 24);
+      } else if (code === 'KeyG') {
         document.getElementById('garage-modal')?.classList.toggle('hidden');
       } else if (code === 'KeyT') {
         document.getElementById('btn-time')?.click();
@@ -600,7 +604,12 @@ export class ArpitCityEngine {
     document.getElementById('touch-cam-reset')?.addEventListener('click', () => this.resetCamera());
     document.getElementById('touch-vehicle')?.addEventListener('click', () => this.toggleVehicle());
     document.getElementById('touch-interact')?.addEventListener('click', () => this.triggerInteract());
-    document.getElementById('touch-horn')?.addEventListener('click', () => this.sound.playHorn());
+    document.getElementById('touch-horn')?.addEventListener('click', () => {
+      this.sound.playHorn();
+      const fp = this.activeVehicle ? this.activeVehicle.root.position : this.player.root.position;
+      this.peds.reactToHorn(fp.x, fp.z, 22);
+      this.animals?.triggerStartle(fp.x, fp.z, 24);
+    });
 
     const fireBtn = document.getElementById('touch-fire');
     if (fireBtn) {
@@ -1118,9 +1127,14 @@ export class ArpitCityEngine {
       this.renderMinimap(focusPos, focusHeading);
     }
 
+    const aiCtx = {
+      timeOfDay: this.timeOfDay,
+      trafficCars: this.traffic.cars,
+      playerVehicle: this.activeVehicle,
+    };
     this.traffic.update(dt, focusPos, this.activeVehicle);
-    this.peds.update(dt, focusPos);
-    this.animals?.update(dt, focusPos);
+    this.peds.update(dt, focusPos, aiCtx);
+    this.animals?.update(dt, focusPos, aiCtx);
 
     if (this.started && !this.respawning) {
       const recoil = this.combat.update(dt, {
@@ -1133,6 +1147,7 @@ export class ArpitCityEngine {
       });
       if (recoil > 0) {
         this.shakeIntensity = Math.max(this.shakeIntensity, recoil);
+        this.animals?.triggerStartle(focusPos.x, focusPos.z, 36);
       }
       this.updateWeaponHUD();
 
