@@ -37,8 +37,8 @@ const HELMET_COLORS = ['#111827', '#991b1b', '#1e3a8a', '#374151', '#0f766e'];
  * helmet attached directly to the Head bone so nothing floats or clips.
  */
 function createSeatedRider(assets, id, spec, idx) {
-  if (!assets.has('civilian_player')) return null;
-  const model = assets.instantiateNormalized('civilian_player', {
+  if (!assets.has('player')) return null;
+  const model = assets.instantiateNormalized('player', {
     targetHeight: id === 'auto_rickshaw' ? 1.62 : 1.72,
     rigged: true,
   });
@@ -489,6 +489,7 @@ export class PedestrianManager {
     const todSpeedScale = isNight ? 0.78 : 1.0;
     const trafficCars = extra.trafficCars || null;
     const playerVehicle = extra.playerVehicle || null;
+    const world = extra.world || null;
 
     // Alive breathing, subtle talking gesture sway, and player-facing turn on vendors/shopkeepers
     for (const v of this.vendors) {
@@ -613,7 +614,7 @@ export class PedestrianManager {
               } else if (r < (isNight ? 0.35 : 0.22)) {
                 p.state = 'idle';
                 p.stateTimer = 2.0 + Math.random() * 3.0;
-                p.lookOffset = (Math.random() - 0.5) * 1.1;
+                p.lookOffset = p.heading + (Math.random() - 0.5) * 1.1;
               } else if (r < 0.34) {
                 p.state = 'talk';
                 p.stateTimer = 2.6 + Math.random() * 3.4;
@@ -642,7 +643,7 @@ export class PedestrianManager {
             }
           } else if (p.state === 'idle') {
             targetSpeed = 0;
-            p.targetHeading = p.heading + p.lookOffset * dt * 0.6;
+            p.targetHeading = p.lookOffset;
           } else if (p.state === 'shop') {
             targetSpeed = 0;
           } else if (p.state === 'talk') {
@@ -670,6 +671,9 @@ export class PedestrianManager {
             -WORLD_HALF + 8,
             WORLD_HALF - 8
           );
+          if (world?.resolveCircleCollision) {
+            world.resolveCircleCollision(p.root.position, 0.42);
+          }
         }
       }
 
@@ -915,6 +919,7 @@ export class AnimalManager {
     this.frameCount++;
     const playerVehicle = extra.playerVehicle || null;
     const trafficCars = extra.trafficCars || null;
+    const world = extra.world || null;
 
     // 1) Update birds with real AnimationMixer wing-flap clips + takeoff/peck/startle states
     for (let i = 0; i < this.birds.length; i++) {
@@ -1121,6 +1126,9 @@ export class AnimalManager {
             -WORLD_HALF + 8,
             WORLD_HALF - 8
           );
+          if (world?.resolveCircleCollision) {
+            world.resolveCircleCollision(a.root.position, a.type === 'cow' ? 0.72 : 0.35);
+          }
         }
       }
 

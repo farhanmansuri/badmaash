@@ -204,7 +204,13 @@ export class CombatSystem {
 
   rebuildProp() {
     while (this.propMesh.children.length > 0) {
-      this.propMesh.remove(this.propMesh.children[0]);
+      const child = this.propMesh.children[0];
+      this.propMesh.remove(child);
+      if (child.geometry) child.geometry.dispose();
+      if (child.material) {
+        if (Array.isArray(child.material)) child.material.forEach((m) => m.dispose());
+        else child.material.dispose();
+      }
     }
     const w = this.currentWeapon;
     if (w.id === 'unarmed') {

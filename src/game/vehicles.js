@@ -230,17 +230,23 @@ export class VehicleEntity {
     shadow.position.y = 0.04;
     this.root.add(shadow);
 
-    // Collect animatable wheels if present in GLB (Kenney SUV/Sedan & Ferrari)
+    // Collect top-level animatable wheels if present in GLB (skip multi-primitive child meshes)
     this.wheels = [];
     this.frontWheels = [];
+    const wheelSet = new Set();
     if (model) {
       model.traverse((obj) => {
         const n = (obj.name || '').toLowerCase();
-        if (n.includes('wheel')) {
-          this.wheels.push(obj);
-          if (n.includes('front') || n.includes('fl') || n.includes('fr')) {
-            this.frontWheels.push(obj);
-          }
+        if (!n.includes('wheel')) return;
+        let p = obj.parent;
+        while (p && p !== model) {
+          if (wheelSet.has(p)) return;
+          p = p.parent;
+        }
+        wheelSet.add(obj);
+        this.wheels.push(obj);
+        if (n.includes('front') || n.includes('fl') || n.includes('fr')) {
+          this.frontWheels.push(obj);
         }
       });
     }
@@ -356,7 +362,14 @@ export class VehicleEntity {
 
     // Suspension pitch/roll feel
     const targetPitch = throttle * -0.045 + (isBraking ? 0.06 : 0);
-    const targetRoll = -steerInput * speedFactor * (this.spec.id === 'scooter' ? 0.22 : this.spec.id === 'motorcycle' ? 0.28 : 0.065);
+    const targetRoll =
+      -steerInput *
+      speedFactor *
+      (this.spec.id === 'scooter'
+        ? 0.22
+        : this.spec.id === 'motorcycle' || this.spec.id === 'cafe_racer'
+          ? 0.28
+          : 0.065);
     this.pitch = THREE.MathUtils.lerp(this.pitch, targetPitch, Math.min(1, dt * 8));
     this.roll = THREE.MathUtils.lerp(this.roll, targetRoll, Math.min(1, dt * 8));
 

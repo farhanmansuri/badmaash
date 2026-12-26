@@ -92,7 +92,6 @@ export class ArpitCityEngine {
     const statusEl = document.getElementById('loading-status');
     const pctEl = document.getElementById('loading-pct');
     const barEl = document.getElementById('loading-bar');
-    const startBtn = document.getElementById('start-btn');
 
     const LOADING_TIPS = [
       'Explore the city your way.',
@@ -264,6 +263,7 @@ export class ArpitCityEngine {
     });
     document.getElementById('menu-exit')?.addEventListener('click', () => {
       this.started = false;
+      if (this.weaponWheel?.isOpen) this.weaponWheel.close(false);
       document.getElementById('hud')?.classList.add('hidden');
       document.getElementById('main-menu')?.classList.remove('hidden');
       this.showToast('Returned to BADMAASH menu');
@@ -395,9 +395,9 @@ export class ArpitCityEngine {
       btn.type = 'button';
       btn.className = 'vehicle-item';
       btn.innerHTML = `
-        <div class="v-type">${w.id === 'unarmed' ? 'Holstered' : `MAG ${w.magSize}`}</div>
+        <div class="v-type">${w.id === 'unarmed' ? 'Holstered' : w.isMelee ? 'Melee' : `MAG ${w.magSize}`}</div>
         <div class="v-name">${w.name}</div>
-        <div class="v-stats">${w.id === 'unarmed' ? 'NO AMMO' : `DMG ${w.damage} • RNG ${w.range}m`}</div>
+        <div class="v-stats">${w.id === 'unarmed' ? 'NO AMMO' : w.isMelee ? `DMG ${w.damage} • CLOSE` : `DMG ${w.damage} • RNG ${w.range}m`}</div>
       `;
       btn.addEventListener('click', () => {
         this.combat.selectWeapon(idx);
@@ -452,6 +452,7 @@ export class ArpitCityEngine {
     this.respawning = true;
     this.combat.firing = false;
     this.combat.aiming = false;
+    if (this.weaponWheel?.isOpen) this.weaponWheel.close(false);
     if (this.activeVehicle) this.exitVehicle();
 
     const overlay = document.getElementById('respawn-overlay');
@@ -519,7 +520,7 @@ export class ArpitCityEngine {
       } else if (code === 'KeyR') {
         if (this.activeVehicle) this.resetCamera();
         else this.combat.startReload(this.sound);
-      } else if (code.startsWith('Digit')) {
+      } else if (code.startsWith('Digit') && !this.activeVehicle) {
         const idx = parseInt(code.replace('Digit', ''), 10) - 1;
         if (idx >= 0 && idx < WEAPON_SPECS.length) {
           this.combat.selectWeapon(idx);
@@ -767,6 +768,7 @@ export class ArpitCityEngine {
   }
 
   enterVehicle(v) {
+    if (this.weaponWheel?.isOpen) this.weaponWheel.close(false);
     this.activeVehicle = v;
     if (v.riderAnchor) {
       this.player.mountToBike(v);
@@ -1102,7 +1104,7 @@ export class ArpitCityEngine {
   loop() {
     requestAnimationFrame(() => this.loop());
     const now = performance.now();
-    const rawDt = Math.min(0.05, (now - this.lastTime) / 1000);
+    const rawDt = Math.max(0, Math.min(0.05, (now - this.lastTime) / 1000));
     this.lastTime = now;
 
     // Smooth GTA 5 slow-motion while radial Weapon Wheel is open
@@ -1224,6 +1226,7 @@ export class ArpitCityEngine {
       timeOfDay: this.timeOfDay,
       trafficCars: this.traffic.cars,
       playerVehicle: this.activeVehicle,
+      world: this.world,
     };
     this.traffic.update(dt, focusPos, this.activeVehicle);
     this.peds.update(dt, focusPos, aiCtx);
@@ -1281,8 +1284,8 @@ export class ArpitCityEngine {
     }
     this.renderer.render(this.scene, this.camera);
 
-    // FPS counter
-    this.fpsAccum += dt;
+    // FPS counter (use real unscaled frame time so weapon wheel slow-mo doesn't skew FPS)
+    this.fpsAccum += rawDt;
     this.fpsFrames++;
     if (this.fpsAccum >= 0.6) {
       const fps = Math.round(this.fpsFrames / this.fpsAccum);

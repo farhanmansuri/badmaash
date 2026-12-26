@@ -7,6 +7,7 @@ const ENGINE_PROFILES = {
   ferrari: { baseFreq: 72, maxFreq: 295, type: 'sawtooth', subType: 'sawtooth', filterBase: 420, filterMax: 2400, gain: 0.095, horn: [390, 490], hornLen: 0.25 },
   indian_bus: { baseFreq: 34, maxFreq: 96, type: 'sawtooth', subType: 'triangle', filterBase: 170, filterMax: 520, gain: 0.11, horn: [185, 232], hornLen: 0.48 },
   motorcycle: { baseFreq: 86, maxFreq: 270, type: 'sawtooth', subType: 'square', filterBase: 480, filterMax: 1900, gain: 0.075, horn: [540, 660], hornLen: 0.16 },
+  cafe_racer: { baseFreq: 68, maxFreq: 240, type: 'sawtooth', subType: 'square', filterBase: 390, filterMax: 1750, gain: 0.082, horn: [510, 625], hornLen: 0.17 },
   scooter: { baseFreq: 78, maxFreq: 205, type: 'triangle', subType: 'sawtooth', filterBase: 380, filterMax: 1200, gain: 0.068, horn: [590, 710], hornLen: 0.14 },
   food_truck: { baseFreq: 42, maxFreq: 118, type: 'sawtooth', subType: 'triangle', filterBase: 220, filterMax: 680, gain: 0.09, horn: [280, 350], hornLen: 0.34 },
   taxi: { baseFreq: 48, maxFreq: 160, type: 'sawtooth', subType: 'triangle', filterBase: 290, filterMax: 1150, gain: 0.08, horn: [340, 425], hornLen: 0.28 },
@@ -647,6 +648,7 @@ export class SoundEngine {
       smg: { freq: 1450, dur: 0.08, gain: 0.1, punch: 185 },
       rifle: { freq: 960, dur: 0.15, gain: 0.14, punch: 130 },
       shotgun: { freq: 580, dur: 0.28, gain: 0.2, punch: 72 },
+      sniper: { freq: 440, dur: 0.38, gain: 0.22, punch: 58 },
     };
     const p = profiles[weaponId] || profiles.pistol;
 
