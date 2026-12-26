@@ -64,6 +64,52 @@ export class TrafficManager {
 
     const root = new THREE.Group();
     root.add(model);
+
+    // Attach visible civilian rider/driver on two-wheelers & auto-rickshaws (no ghost riderless bikes!)
+    if (id === 'motorcycle' || id === 'scooter' || id === 'auto_rickshaw') {
+      const riderKey = CIVILIAN_NPC_POOL[idx % CIVILIAN_NPC_POOL.length];
+      const riderModel = this.assets.instantiateNormalized(riderKey, {
+        targetHeight: id === 'auto_rickshaw' ? 1.48 : 1.42,
+      });
+      if (riderModel) {
+        const tint = new THREE.Color(CLOTHING_TINTS[(idx + 2) % CLOTHING_TINTS.length]);
+        riderModel.traverse((o) => {
+          if (o.isMesh && o.material) {
+            const m = o.material.clone();
+            if (m.color) m.color.multiply(tint);
+            o.material = m;
+          }
+        });
+        const riderGroup = new THREE.Group();
+        riderGroup.add(riderModel);
+        if (id === 'motorcycle') {
+          riderGroup.position.set(0, 0.38, -0.22);
+          riderGroup.rotation.x = 0.28; // sporty forward riding lean
+          // Sleek dark riding helmet
+          const helmet = new THREE.Mesh(
+            new THREE.SphereGeometry(0.145, 10, 10),
+            new THREE.MeshStandardMaterial({ color: idx % 2 === 0 ? '#111827' : '#b91c1c', roughness: 0.25, metalness: 0.35 })
+          );
+          helmet.position.set(0, 1.32, 0.04);
+          riderGroup.add(helmet);
+        } else if (id === 'scooter') {
+          riderGroup.position.set(0, 0.32, -0.24);
+          riderGroup.rotation.x = 0.08; // upright commuter posture
+          const helmet = new THREE.Mesh(
+            new THREE.SphereGeometry(0.14, 10, 10),
+            new THREE.MeshStandardMaterial({ color: '#1e293b', roughness: 0.3, metalness: 0.25 })
+          );
+          helmet.position.set(0, 1.32, 0.02);
+          riderGroup.add(helmet);
+        } else {
+          // Auto-rickshaw driver seated cleanly inside front cab
+          riderGroup.position.set(0, 0.26, 0.35);
+          riderGroup.scale.setScalar(0.92);
+        }
+        root.add(riderGroup);
+      }
+    }
+
     root.position.set(x, 0, z);
     root.rotation.y = heading;
     this.scene.add(root);
@@ -342,6 +388,139 @@ export class PedestrianManager {
       } else {
         p.model.position.y = THREE.MathUtils.lerp(p.model.position.y, 0, Math.min(1, dt * 8));
         p.model.rotation.z = THREE.MathUtils.lerp(p.model.rotation.z, 0, Math.min(1, dt * 8));
+      }
+    }
+  }
+}
+
+export class AnimalManager {
+  constructor(assets, scene) {
+    this.assets = assets;
+    this.scene = scene;
+    this.birds = [];
+    this.animals = [];
+    this.shadowTex = createContactShadowTexture();
+    this.spawnBirds();
+    this.spawnGroundAnimals();
+  }
+
+  spawnBirds() {
+    const birdKeys = ['bird_stork', 'bird_parrot'];
+    for (let i = 0; i < 8; i++) {
+      const key = birdKeys[i % birdKeys.length];
+      if (!this.assets.has(key)) continue;
+      const model = this.assets.instantiateNormalized(key, {
+        targetLength: key === 'bird_stork' ? 1.5 : 0.85,
+        rigged: false,
+      });
+      if (!model) continue;
+
+      const root = new THREE.Group();
+      root.add(model);
+      this.scene.add(root);
+
+      let mixer = null;
+      const clips = this.assets.getAnimations(key);
+      if (clips.length > 0) {
+        mixer = new THREE.AnimationMixer(model);
+        const act = mixer.clipAction(clips[0]);
+        act.timeScale = 0.85 + Math.random() * 0.45;
+        act.play();
+      }
+
+      this.birds.push({
+        root,
+        mixer,
+        centerX: (i % 2 === 0 ? -15 : 22) + (Math.random() - 0.5) * 40,
+        centerZ: (i < 4 ? 10 : -20) + (Math.random() - 0.5) * 50,
+        radius: 18 + Math.random() * 24,
+        height: 15 + Math.random() * 14,
+        speed: 0.28 + Math.random() * 0.22,
+        angle: Math.random() * Math.PI * 2,
+      });
+    }
+  }
+
+  spawnGroundAnimals() {
+    const specs = [
+      // Friendly street dogs roaming Bazaar & sidewalks
+      { key: 'animal_dog', h: 0.62, x: 14, z: 24, bx: 18, bz: 24, axis: 'x', range: 9, spd: 1.4 },
+      { key: 'animal_dog', h: 0.58, x: -24, z: 72, bx: -24, bz: 72, axis: 'z', range: 11, spd: 1.6 },
+      { key: 'animal_dog', h: 0.6, x: 38, z: -22, bx: 38, bz: -22, axis: 'x', range: 8, spd: 1.3 },
+      // City cats prowling near stalls & residential alleys
+      { key: 'animal_cat', h: 0.38, x: 20, z: 18, bx: 20, bz: 18, axis: 'x', range: 5.5, spd: 0.9 },
+      { key: 'animal_cat', h: 0.36, x: -16, z: 18, bx: -16, bz: 18, axis: 'z', range: 5.5, spd: 0.95 },
+      { key: 'animal_cat', h: 0.38, x: -34, z: -18, bx: -34, bz: -18, axis: 'x', range: 6, spd: 0.85 },
+      // Iconic Indian street cows near Central Park & residential lane
+      { key: 'animal_cow', h: 1.42, x: -18, z: 78, bx: -22, bz: 78, axis: 'x', range: 10, spd: 0.72 },
+      { key: 'animal_cow', h: 1.38, x: -38, z: 98, bx: -38, bz: 98, axis: 'z', range: 9, spd: 0.68 },
+    ];
+
+    for (const s of specs) {
+      if (!this.assets.has(s.key)) continue;
+      const model = this.assets.instantiateNormalized(s.key, { targetHeight: s.h });
+      if (!model) continue;
+
+      const root = new THREE.Group();
+      root.add(model);
+
+      const sh = new THREE.Mesh(
+        new THREE.PlaneGeometry(s.h * 1.45, s.h * 1.45),
+        new THREE.MeshBasicMaterial({ map: this.shadowTex, transparent: true, depthWrite: false, opacity: 0.58 })
+      );
+      sh.rotation.x = -Math.PI / 2;
+      sh.position.y = 0.03;
+      root.add(sh);
+
+      root.position.set(s.x, 0.24, s.z);
+      this.scene.add(root);
+
+      this.animals.push({
+        root,
+        model,
+        bx: s.bx,
+        bz: s.bz,
+        axis: s.axis,
+        range: s.range,
+        speed: s.spd,
+        dir: Math.random() > 0.5 ? 1 : -1,
+        phase: Math.random() * Math.PI * 2,
+      });
+    }
+  }
+
+  update(dt, playerPos) {
+    // Update soaring animated birds
+    for (const b of this.birds) {
+      b.angle += b.speed * dt;
+      const nx = b.centerX + Math.cos(b.angle) * b.radius;
+      const nz = b.centerZ + Math.sin(b.angle) * b.radius;
+      b.root.position.set(nx, b.height + Math.sin(b.angle * 2) * 1.4, nz);
+      // Tangent heading along circular flight path
+      b.root.rotation.y = Math.atan2(-Math.sin(b.angle), Math.cos(b.angle));
+      if (b.mixer) b.mixer.update(dt);
+    }
+
+    // Update dogs, cats & Indian street cows
+    for (const a of this.animals) {
+      const dist = Math.hypot(a.root.position.x - playerPos.x, a.root.position.z - playerPos.z);
+      const pause = dist < 2.2;
+      if (!pause) {
+        if (a.axis === 'x') {
+          a.root.position.x += a.dir * a.speed * dt;
+          if (Math.abs(a.root.position.x - a.bx) > a.range) a.dir *= -1;
+          a.root.rotation.y = a.dir > 0 ? Math.PI / 2 : -Math.PI / 2;
+        } else {
+          a.root.position.z += a.dir * a.speed * dt;
+          if (Math.abs(a.root.position.z - a.bz) > a.range) a.dir *= -1;
+          a.root.rotation.y = a.dir > 0 ? 0 : Math.PI;
+        }
+        a.phase += dt * (a.speed * 5.2);
+        a.model.position.y = Math.abs(Math.sin(a.phase)) * 0.04;
+        a.model.rotation.z = Math.sin(a.phase) * 0.03;
+      } else {
+        a.model.position.y = THREE.MathUtils.lerp(a.model.position.y, 0, Math.min(1, dt * 8));
+        a.model.rotation.z = THREE.MathUtils.lerp(a.model.rotation.z, 0, Math.min(1, dt * 8));
       }
     }
   }

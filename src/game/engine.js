@@ -4,7 +4,7 @@ import { AssetManager } from './assets.js';
 import { CityWorld, BLOCK_COORDS, BLOCK_SIZE, WORLD_HALF, getDistrictName } from './world.js';
 import { VEHICLE_SPECS, VehicleEntity, getVehicleSpec } from './vehicles.js';
 import { PlayerController } from './player.js';
-import { PedestrianManager, TrafficManager } from './ai.js';
+import { AnimalManager, PedestrianManager, TrafficManager } from './ai.js';
 import { MissionEconomySystem } from './missions.js';
 import { SoundEngine } from './audio.js';
 import { CombatSystem, WEAPON_SPECS } from './combat.js';
@@ -136,6 +136,7 @@ export class ArpitCityEngine {
     const preset = QUALITY_PRESETS[this.quality];
     this.traffic = new TrafficManager(this.assets, this.scene, this.world, preset.traffic);
     this.peds = new PedestrianManager(this.assets, this.scene, preset.peds);
+    this.animals = new AnimalManager(this.assets, this.scene);
 
     this.populateGarageModal();
     this.populateWeaponModal();
@@ -1119,6 +1120,7 @@ export class ArpitCityEngine {
 
     this.traffic.update(dt, focusPos, this.activeVehicle);
     this.peds.update(dt, focusPos);
+    this.animals?.update(dt, focusPos);
 
     if (this.started && !this.respawning) {
       const recoil = this.combat.update(dt, {

@@ -22,6 +22,11 @@ export const MODEL_MANIFEST = [
   { key: 'motorcycle', url: '/models/motorcycle.glb', label: 'Sport Motorcycle' },
   { key: 'food_truck', url: '/models/food_truck.glb', label: 'Street Food Truck' },
   { key: 'street_lamp', url: '/models/street_lamp.glb', label: 'City Street Lamp' },
+  { key: 'bird_stork', url: '/models/bird_stork.glb', label: 'Flying Stork Bird' },
+  { key: 'bird_parrot', url: '/models/bird_parrot.glb', label: 'Flying Parrot Bird' },
+  { key: 'animal_dog', url: '/models/animal_dog.glb', label: 'Street Dog' },
+  { key: 'animal_cat', url: '/models/animal_cat.glb', label: 'City Cat' },
+  { key: 'animal_cow', url: '/models/animal_cow.glb', label: 'Indian Street Cow' },
 ];
 
 // Authentic fallback tints only used if a WebView blocks embedded blob/imageBitmap textures
@@ -45,6 +50,11 @@ const FALLBACK_COLORS = {
   motorcycle: '#dc2626',
   food_truck: '#ea580c',
   street_lamp: '#334155',
+  bird_stork: '#e2e8f0',
+  bird_parrot: '#22c55e',
+  animal_dog: '#b08968',
+  animal_cat: '#d4a373',
+  animal_cow: '#f5f0e6',
 };
 
 function hasValidTextureImage(tex) {
@@ -165,6 +175,9 @@ export class AssetManager {
       'npc_woman',
       'npc_biz_woman',
       'npc_walker',
+      'animal_dog',
+      'animal_cat',
+      'animal_cow',
     ].includes(key);
 
     root.traverse((obj) => {
