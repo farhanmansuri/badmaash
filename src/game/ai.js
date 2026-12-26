@@ -221,9 +221,16 @@ export class TrafficManager {
   update(dt, playerPos, playerActiveVehicle) {
     const limit = WORLD_HALF - 10;
 
+    let maxImpact = 0;
+
     for (let i = 0; i < this.cars.length; i++) {
       const c = this.cars[i];
       let targetSpeed = c.maxSpeed;
+
+      if (c.hornYieldTimer > 0) {
+        c.hornYieldTimer -= dt;
+        targetSpeed = 0;
+      }
 
       if (!this.world.canPassIntersection(c.root.position.x, c.root.position.z, c.axis)) {
         targetSpeed = 0;
@@ -283,9 +290,21 @@ export class TrafficManager {
           const push = (minD - d) * 0.8;
           playerActiveVehicle.root.position.x += (dx / d) * push;
           playerActiveVehicle.root.position.z += (dz / d) * push;
+          const impact = Math.abs(playerActiveVehicle.speed) + Math.abs(c.speed) * 0.5;
+          if (impact > maxImpact) maxImpact = impact;
           playerActiveVehicle.speed *= 0.45;
           c.speed = 0;
         }
+      }
+    }
+    return maxImpact;
+  }
+
+  reactToHorn(originX, originZ, radius = 18) {
+    for (const c of this.cars) {
+      const d = Math.hypot(c.root.position.x - originX, c.root.position.z - originZ);
+      if (d < radius) {
+        c.hornYieldTimer = 2.0;
       }
     }
   }

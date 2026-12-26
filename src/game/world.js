@@ -123,8 +123,8 @@ export class CityWorld {
     this.sunLight.castShadow = true;
     this.sunLight.shadow.mapSize.set(2048, 2048);
     this.sunLight.shadow.camera.near = 10;
-    this.sunLight.shadow.camera.far = 380;
-    const d = 145;
+    this.sunLight.shadow.camera.far = 360;
+    const d = 64;
     this.sunLight.shadow.camera.left = -d;
     this.sunLight.shadow.camera.right = d;
     this.sunLight.shadow.camera.top = d;
@@ -132,6 +132,7 @@ export class CityWorld {
     this.sunLight.shadow.bias = -0.0005;
     this.sunLight.shadow.normalBias = 0.04;
     this.scene.add(this.sunLight);
+    this.scene.add(this.sunLight.target);
 
     this.moonLight = new THREE.DirectionalLight('#7ea8e0', 0.0);
     this.moonLight.position.set(-70, 90, -50);
@@ -251,14 +252,15 @@ export class CityWorld {
       { baseColor: '#d5e0d4', accentColor: '#566f59', rows: 5, cols: 4, modern: false },
     ];
     this.facadeMats = facadeSpecs.map((spec) => {
-      const { map, emissiveMap } = createBuildingFacadeTexture(spec);
+      const { map, emissiveMap, roughnessMap } = createBuildingFacadeTexture(spec);
       const mat = new THREE.MeshStandardMaterial({
         map,
         emissive: new THREE.Color('#ffda9e'),
         emissiveMap,
         emissiveIntensity: 0.0,
-        roughness: spec.modern ? 0.35 : 0.78,
-        metalness: spec.modern ? 0.35 : 0.05,
+        roughnessMap,
+        roughness: 1.0,
+        metalness: spec.modern ? 0.38 : 0.06,
       });
       this.emissiveFacades.push(mat);
       return mat;
@@ -869,7 +871,7 @@ export class CityWorld {
     return true;
   }
 
-  update(dt, timeOfDay) {
+  update(dt, timeOfDay, focusPos = null) {
     // Traffic light cycle
     this.signalTimer += dt;
     const cycle = this.signalTimer % 18;
@@ -913,7 +915,14 @@ export class CityWorld {
     }
 
     this._sunDir.set(Math.cos(angle) * 0.75, Math.max(elev, -0.3), 0.42).normalize();
-    this.sunLight.position.copy(this._sunDir).multiplyScalar(150);
+    if (focusPos) {
+      const fx = Math.round(focusPos.x / 4) * 4;
+      const fz = Math.round(focusPos.z / 4) * 4;
+      this.sunLight.target.position.set(fx, 0, fz);
+      this.sunLight.position.set(fx + this._sunDir.x * 150, this._sunDir.y * 150, fz + this._sunDir.z * 150);
+    } else {
+      this.sunLight.position.copy(this._sunDir).multiplyScalar(150);
+    }
     this.sunLight.intensity = dayFactor * 2.35 + duskFactor * 1.1;
     this.sunLight.color.copy(this._colSunBase).lerp(this._colSunDusk, duskFactor * 0.78);
     this.moonLight.intensity = nightFactor * 0.78;

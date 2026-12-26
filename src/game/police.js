@@ -70,11 +70,17 @@ export class PoliceWantedSystem {
     blueLamp.position.set(0.32, 1.82, 0.1);
     root.add(barBase, redLamp, blueLamp);
 
-    // Spawn on nearest avenue 42–58 m away from player
-    const angle = Math.random() * Math.PI * 2;
-    const dist = 42 + Math.random() * 16;
-    const sx = THREE.MathUtils.clamp(playerPos.x + Math.cos(angle) * dist, -WORLD_HALF + 14, WORLD_HALF - 14);
-    const sz = THREE.MathUtils.clamp(playerPos.z + Math.sin(angle) * dist, -WORLD_HALF + 14, WORLD_HALF - 14);
+    // Spawn cleanly on nearest ROAD_COORDS avenue 44–62 m away from player
+    const nearRoadX = ROAD_COORDS.reduce((a, b) => (Math.abs(b - playerPos.x) < Math.abs(a - playerPos.x) ? b : a));
+    const nearRoadZ = ROAD_COORDS.reduce((a, b) => (Math.abs(b - playerPos.z) < Math.abs(a - playerPos.z) ? b : a));
+    const useNS = Math.random() > 0.5;
+    const dirSign = Math.random() > 0.5 ? 1 : -1;
+    const sx = useNS
+      ? nearRoadX + (dirSign > 0 ? 3.5 : -3.5)
+      : THREE.MathUtils.clamp(playerPos.x + dirSign * (46 + Math.random() * 14), -WORLD_HALF + 14, WORLD_HALF - 14);
+    const sz = useNS
+      ? THREE.MathUtils.clamp(playerPos.z + dirSign * (46 + Math.random() * 14), -WORLD_HALF + 14, WORLD_HALF - 14)
+      : nearRoadZ + (dirSign > 0 ? -3.5 : 3.5);
     root.position.set(sx, 0, sz);
     this.scene.add(root);
 
@@ -135,19 +141,49 @@ export class PoliceWantedSystem {
       hp: 80,
       shootTimer: 1.2 + Math.random() * 1.4,
       phase: Math.random() * Math.PI * 2,
+      dyingTimer: 0,
     });
   }
 
-  damageOfficer(off, amount) {
+  spawnEnemyTracer(fromPos, toPos) {
+    if (!this.tracers) this.tracers = [];
+    const geo = new THREE.BufferGeometry().setFromPoints([
+      new THREE.Vector3(fromPos.x, fromPos.y + 1.25, fromPos.z),
+      new THREE.Vector3(toPos.x, toPos.y + 1.0, toPos.z),
+    ]);
+    const mat = new THREE.LineBasicMaterial({ color: '#ff6b6b', transparent: true, opacity: 0.92 });
+    const line = new THREE.Line(geo, mat);
+    this.scene.add(line);
+    this.tracers.push({ line, life: 0.09 });
+  }
+
+  damageOfficer(off, amount, onKill) {
+    if (off.dyingTimer > 0) return;
     off.hp -= amount;
     if (off.hp <= 0) {
-      this.scene.remove(off.root);
-      this.officers = this.officers.filter((o) => o !== off);
-      this.reportCrime(0.75);
+      off.dyingTimer = 0.42;
+      const drop = 120 + Math.floor(Math.random() * 130);
+      if (onKill) onKill(drop);
+      else if (this.onOfficerDefeated) this.onOfficerDefeated(drop);
+      this.reportCrime(0.65);
     }
   }
 
-  update(dt, playerPos, playerSpeed, isInVehicle, onDamagePlayer, onBusted) {
+  update(dt, playerPos, playerSpeed, isInVehicle, onDamagePlayer, onBusted, onEscape, sound) {
+    // Tick active enemy tracers even if wanted just cleared
+    if (this.tracers?.length) {
+      for (let i = this.tracers.length - 1; i >= 0; i--) {
+        const t = this.tracers[i];
+        t.life -= dt;
+        if (t.life <= 0) {
+          this.scene.remove(t.line);
+          t.line.geometry.dispose();
+          t.line.material.dispose();
+          this.tracers.splice(i, 1);
+        }
+      }
+    }
+
     if (this.stars === 0) return;
 
     this.strobeTimer += dt * 9;
@@ -189,7 +225,19 @@ export class PoliceWantedSystem {
     }
 
     // Update Indian city police foot officers
-    for (const off of this.officers) {
+    for (let i = this.officers.length - 1; i >= 0; i--) {
+      const off = this.officers[i];
+      if (off.dyingTimer > 0) {
+        off.dyingTimer -= dt;
+        off.root.rotation.x = THREE.MathUtils.lerp(off.root.rotation.x, Math.PI / 2, Math.min(1, dt * 10));
+        off.root.position.y = Math.max(0.05, off.root.position.y - dt * 0.6);
+        if (off.dyingTimer <= 0) {
+          this.scene.remove(off.root);
+          this.officers.splice(i, 1);
+        }
+        continue;
+      }
+
       const dx = playerPos.x - off.root.position.x;
       const dz = playerPos.z - off.root.position.z;
       const dist = Math.hypot(dx, dz);
@@ -221,11 +269,13 @@ export class PoliceWantedSystem {
         this.arrestProgress = Math.max(0, this.arrestProgress - dt * 0.8);
       }
 
-      // Fictional ranged damage at 2★+
+      // Fictional ranged fire at 2★+ with visible red tracer & audio cue
       if (this.stars >= 2 && dist < 34) {
         off.shootTimer -= dt;
         if (off.shootTimer <= 0) {
-          off.shootTimer = Math.max(0.8, 2.3 - this.stars * 0.25);
+          off.shootTimer = Math.max(0.85, 2.3 - this.stars * 0.25);
+          this.spawnEnemyTracer(off.root.position, playerPos);
+          if (sound?.playGunshot) sound.playGunshot('pistol');
           if (onDamagePlayer) {
             onDamagePlayer(isInVehicle ? 4 : 7);
           }
@@ -238,7 +288,11 @@ export class PoliceWantedSystem {
       this.inSight = false;
       this.evadeTimer += dt;
       if (this.evadeTimer > 12) {
+        const escapedStars = this.stars;
         this.clearWanted();
+        if (onEscape && escapedStars > 0) {
+          onEscape(escapedStars * 250, escapedStars);
+        }
       }
     } else {
       this.inSight = true;

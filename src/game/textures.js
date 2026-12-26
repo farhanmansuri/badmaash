@@ -211,11 +211,15 @@ export function createBuildingFacadeTexture({
   const ctx = col.getContext('2d');
   const em = makeCanvas(w, h);
   const ectx = em.getContext('2d');
+  const rgh = makeCanvas(w, h);
+  const rctx = rgh.getContext('2d');
 
   ctx.fillStyle = baseColor;
   ctx.fillRect(0, 0, w, h);
   ectx.fillStyle = '#000000';
   ectx.fillRect(0, 0, w, h);
+  rctx.fillStyle = modern ? '#b0b0b0' : '#ebebeb'; // matte plaster/stone
+  rctx.fillRect(0, 0, w, h);
 
   // Realistic urban weathering & vertical monsoon dirt streaks
   for (let i = 0; i < 6000; i++) {
@@ -266,6 +270,9 @@ export function createBuildingFacadeTexture({
       }
       ctx.fillStyle = grad;
       ctx.fillRect(wx, wy, ww, wh);
+      // Glossy glass roughness
+      rctx.fillStyle = modern ? '#181818' : '#2c2c2c';
+      rctx.fillRect(wx, wy, ww, wh);
 
       // Subtle sky glare streak
       ctx.fillStyle = 'rgba(200,220,240,0.12)';
@@ -301,7 +308,10 @@ export function createBuildingFacadeTexture({
   emissiveMap.wrapS = emissiveMap.wrapT = THREE.RepeatWrapping;
   emissiveMap.colorSpace = THREE.SRGBColorSpace;
 
-  return { map, emissiveMap };
+  const roughnessMap = new THREE.CanvasTexture(rgh);
+  roughnessMap.wrapS = roughnessMap.wrapT = THREE.RepeatWrapping;
+
+  return { map, emissiveMap, roughnessMap };
 }
 
 export function createSignTexture(title, subtitle = '', bg = '#7f1d1d', fg = '#fef3c7') {

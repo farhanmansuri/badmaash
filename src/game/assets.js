@@ -206,9 +206,8 @@ export class AssetManager {
         const m = orig.clone();
 
         // Force opaque rendering on non-glass meshes so characters/vehicles never look ghostly
-        const isGlass =
-          key === 'ferrari' &&
-          (m.name || '').toLowerCase().includes('glass');
+        const mName = (m.name || '').toLowerCase();
+        const isGlass = mName.includes('glass') || mName.includes('window') || mName.includes('windshield');
         if (!isGlass) {
           m.transparent = false;
           m.opacity = 1.0;
@@ -227,7 +226,7 @@ export class AssetManager {
         }
 
         // If texture is still unavailable, apply a crisp realistic base color instead of pure white
-        if (!m.map && key !== 'ferrari' && FALLBACK_COLORS[key]) {
+        if (!m.map && key !== 'ferrari' && key !== 'cafe_racer' && FALLBACK_COLORS[key]) {
           m.color = new THREE.Color(FALLBACK_COLORS[key]);
         }
 
@@ -241,7 +240,7 @@ export class AssetManager {
           // Mint GLBs ship with metallicFactor=1.0 which blows out white under RoomEnvironment
           if (isMintPBR) {
             m.metalness = 0.08;
-            m.roughness = key === 'tree' ? 0.92 : key.startsWith('npc_') ? 0.8 : key === 'apartment' || key === 'office' ? 0.78 : 0.45;
+            m.roughness = key === 'tree' ? 0.92 : key.startsWith('npc_') ? 0.8 : key === 'apartment' || key === 'office' ? 0.78 : 0.42;
             m.metalnessMap = null;
             m.roughnessMap = null;
           } else if (key === 'player') {
@@ -249,7 +248,33 @@ export class AssetManager {
             m.roughness = 0.78;
             m.color = new THREE.Color('#ffffff');
           }
-          m.envMapIntensity = key === 'ferrari' ? 0.7 : 0.25;
+
+          // Smart material-name PBR presets (works brilliantly on cafe_racer, ferrari & multi-material vehicles)
+          if (mName.includes('tire') || mName.includes('rubber')) {
+            m.metalness = 0.0;
+            m.roughness = 0.88;
+            m.envMapIntensity = 0.25;
+          } else if (mName.includes('chrome') || mName.includes('polished')) {
+            m.metalness = 0.95;
+            m.roughness = 0.14;
+            m.envMapIntensity = 1.15;
+          } else if (mName.includes('aluminium') || mName.includes('steel') || mName.includes('iron')) {
+            m.metalness = 0.82;
+            m.roughness = 0.32;
+            m.envMapIntensity = 0.85;
+          } else if (mName.includes('leather') || mName.includes('seat')) {
+            m.metalness = 0.0;
+            m.roughness = 0.56;
+            m.envMapIntensity = 0.3;
+          } else if (isGlass) {
+            m.roughness = 0.08;
+            m.metalness = 0.12;
+            m.envMapIntensity = 1.1;
+          } else if (key === 'ferrari' || key === 'cafe_racer') {
+            m.envMapIntensity = 0.9;
+          } else {
+            m.envMapIntensity = 0.35;
+          }
         }
 
         return m;

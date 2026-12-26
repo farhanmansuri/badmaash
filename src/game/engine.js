@@ -170,6 +170,12 @@ export class ArpitCityEngine {
       },
     });
     this.police = new PoliceWantedSystem(this.assets, this.scene, this.world);
+    this.police.onOfficerDefeated = (cash) => {
+      this.missions.addMoney(cash);
+      this.updateMoneyHUD();
+      this.sound.playCash();
+      this.showToast(`Officer Down! +₹${cash}`);
+    };
     this.missions = new MissionEconomySystem(this.scene);
     this.sirenTimer = 0;
     this.sirenHigh = true;
@@ -532,6 +538,7 @@ export class ArpitCityEngine {
         const fp = this.activeVehicle ? this.activeVehicle.root.position : this.player.root.position;
         this.peds.reactToHorn(fp.x, fp.z, 22);
         this.animals?.triggerStartle(fp.x, fp.z, 24);
+        this.traffic?.reactToHorn(fp.x, fp.z, 18);
       } else if (code === 'KeyG') {
         document.getElementById('garage-modal')?.classList.toggle('hidden');
       } else if (code === 'KeyT') {
@@ -692,6 +699,7 @@ export class ArpitCityEngine {
       const fp = this.activeVehicle ? this.activeVehicle.root.position : this.player.root.position;
       this.peds.reactToHorn(fp.x, fp.z, 22);
       this.animals?.triggerStartle(fp.x, fp.z, 24);
+      this.traffic?.reactToHorn(fp.x, fp.z, 18);
     });
 
     const fireBtn = document.getElementById('touch-fire');
@@ -922,8 +930,9 @@ export class ArpitCityEngine {
     const m = this.missions.currentMission;
     document.getElementById('mission-title').textContent = m.title;
     document.getElementById('mission-desc').textContent = m.desc;
-    document.getElementById('mission-dist').textContent = `${Math.round(dist)} m`;
-    document.getElementById('mission-reward').textContent = `+₹${m.reward}`;
+    const tLeft = Math.ceil(this.missions.jobTimer || 0);
+    document.getElementById('mission-dist').textContent = tLeft > 0 ? `${Math.round(dist)} m • ${tLeft}s` : `${Math.round(dist)} m`;
+    document.getElementById('mission-reward').textContent = tLeft > 0 ? `+₹${m.reward} (+₹300)` : `+₹${m.reward}`;
   }
 
   updateCamera(dt, focusPos) {
@@ -1163,7 +1172,8 @@ export class ArpitCityEngine {
 
     // Gentle clock progression
     this.timeOfDay = (this.timeOfDay + dt * 0.04) % 24;
-    const nightFactor = this.world.update(dt, this.timeOfDay);
+    const focusRef = this.activeVehicle ? this.activeVehicle.root.position : this.player.root.position;
+    const nightFactor = this.world.update(dt, this.timeOfDay, focusRef);
 
     const input = this.getInput();
     let focusPos = this.player.root.position;
@@ -1269,9 +1279,9 @@ export class ArpitCityEngine {
       }
 
       // Mission beacon check
-      const dist = this.missions.update(dt, focusPos, this.sound, (reward) => {
+      const dist = this.missions.update(dt, focusPos, this.sound, (reward, _next, fastBonus) => {
         this.updateMoneyHUD();
-        this.showToast(`Job Complete! +₹${reward}`);
+        this.showToast(fastBonus > 0 ? `Job Complete! +₹${reward} (Fast Bonus!)` : `Job Complete! +₹${reward}`);
       });
       this.updateMissionHUD(dist);
 
@@ -1298,7 +1308,13 @@ export class ArpitCityEngine {
       playerVehicle: this.activeVehicle,
       world: this.world,
     };
-    this.traffic.update(dt, focusPos, this.activeVehicle);
+    const trafficImpact = this.traffic.update(dt, focusPos, this.activeVehicle);
+    if (trafficImpact > 3.5 && this.activeVehicle) {
+      this.shakeIntensity = Math.min(0.65, trafficImpact * 0.03);
+      this.activeVehicle.health = Math.max(10, this.activeVehicle.health - Math.min(18, trafficImpact * 0.7));
+      if (this.sound?.playCrash) this.sound.playCrash(Math.min(1, trafficImpact / 20));
+      if (trafficImpact > 10 && this.police?.reportCrime) this.police.reportCrime(0.35);
+    }
     this.peds.update(dt, focusPos, aiCtx);
     this.animals?.update(dt, focusPos, aiCtx);
 
@@ -1324,7 +1340,14 @@ export class ArpitCityEngine {
         pSpeed,
         Boolean(this.activeVehicle),
         (dmg) => this.damagePlayer(dmg),
-        () => this.triggerRespawn('BUSTED')
+        () => this.triggerRespawn('BUSTED'),
+        (bonus, stars) => {
+          this.missions.addMoney(bonus);
+          this.updateMoneyHUD();
+          this.sound.playCash();
+          this.showToast(`Escaped ${stars}★ Police! +₹${bonus}`);
+        },
+        this.sound
       );
 
       // Update 5-star Wanted HUD

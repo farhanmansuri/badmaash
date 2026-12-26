@@ -115,6 +115,7 @@ export class MissionEconomySystem {
   placeBeacon() {
     const m = this.currentMission;
     this.beacon.position.set(m.x, 0, m.z);
+    this.jobTimer = 45; // seconds for Fast Bonus (+₹300)
   }
 
   addMoney(amount) {
@@ -132,17 +133,21 @@ export class MissionEconomySystem {
   update(dt, pos, sound, onComplete) {
     this.beacon.rotation.y += dt * 1.4;
     this.beacon.position.y = Math.sin(performance.now() * 0.004) * 0.2;
+    if (typeof this.jobTimer !== 'number') this.jobTimer = 45;
+    if (this.jobTimer > 0) this.jobTimer = Math.max(0, this.jobTimer - dt);
 
     const m = this.currentMission;
     const dist = Math.hypot(pos.x - m.x, pos.z - m.z);
     if (dist < 6.2) {
-      this.addMoney(m.reward);
+      const fastBonus = this.jobTimer > 0 ? 300 : 0;
+      const totalReward = m.reward + fastBonus;
+      this.addMoney(totalReward);
       this.state.completed++;
       this.state.missionIdx = (this.state.missionIdx + 1) % MISSION_LIST.length;
       this.saveState();
       this.placeBeacon();
       if (sound) sound.playMissionComplete ? sound.playMissionComplete() : sound.playCash();
-      if (onComplete) onComplete(m.reward, this.currentMission);
+      if (onComplete) onComplete(totalReward, this.currentMission, fastBonus);
     }
     return dist;
   }
