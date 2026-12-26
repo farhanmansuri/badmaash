@@ -28,6 +28,125 @@ function damp(current, target, rate, dt) {
   return THREE.MathUtils.lerp(current, target, 1 - Math.exp(-rate * dt));
 }
 
+const RIDER_TINTS = ['#e2e8f0', '#93c5fd', '#fca5a5', '#fde68a', '#cbd5e1', '#d8b4fe'];
+const HELMET_COLORS = ['#111827', '#991b1b', '#1e3a8a', '#374151', '#0f766e'];
+
+/**
+ * Builds a properly seated rigged rider/driver using the cached `civilian_player` GLB
+ * with one-shot root-space IK (bent knees, hands on handlebars, forward lean) and a
+ * helmet attached directly to the Head bone so nothing floats or clips.
+ */
+function createSeatedRider(assets, id, spec, idx) {
+  if (!assets.has('civilian_player')) return null;
+  const model = assets.instantiateNormalized('civilian_player', {
+    targetHeight: id === 'auto_rickshaw' ? 1.62 : 1.72,
+    rigged: true,
+  });
+  if (!model) return null;
+
+  const tint = new THREE.Color(RIDER_TINTS[idx % RIDER_TINTS.length]);
+  const bones = {};
+  model.traverse((o) => {
+    if (o.isBone) {
+      const clean = o.name.replace(/^mixamorig:?/, '');
+      bones[clean] = o;
+    }
+    if (o.isMesh || o.isSkinnedMesh) {
+      o.frustumCulled = false;
+      if (o.material) {
+        const m = o.material.clone();
+        if (m.color) m.color.multiply(tint);
+        o.material = m;
+      }
+    }
+  });
+
+  const riderRoot = new THREE.Group();
+  riderRoot.add(model);
+
+  const cfg =
+    spec.riderConfig || {
+      seatOffset: { x: 0, y: 0.14, z: 0.34 },
+      lean: 0.08,
+      armTarget: { x: 0.25, y: -0.25, z: 0.9 },
+      foreArmTarget: { x: 0.1, y: -0.1, z: 0.96 },
+      thighTarget: { x: 0.24, y: -0.25, z: 0.94 },
+      calfTarget: { x: 0.08, y: -0.94, z: 0.18 },
+    };
+
+  riderRoot.position.set(cfg.seatOffset.x, cfg.seatOffset.y, cfg.seatOffset.z);
+
+  const vA = new THREE.Vector3();
+  const vB = new THREE.Vector3();
+  const vC = new THREE.Vector3();
+  const qParent = new THREE.Quaternion();
+  const qRootInv = new THREE.Quaternion();
+  const qDelta = new THREE.Quaternion();
+  const qTargetWorld = new THREE.Quaternion();
+
+  const aimBone = (boneName, childName, dx, dy, dz) => {
+    const bone = bones[boneName];
+    const child = bones[childName];
+    if (!bone || !child || !bone.parent) return;
+
+    riderRoot.updateMatrixWorld(true);
+    bone.getWorldPosition(vA);
+    child.getWorldPosition(vB);
+
+    qRootInv.copy(riderRoot.getWorldQuaternion(qTargetWorld)).invert();
+    vB.sub(vA).applyQuaternion(qRootInv);
+    if (vB.lengthSq() < 1e-8) return;
+    vB.normalize();
+
+    vC.set(dx, dy, dz).normalize();
+    qDelta.setFromUnitVectors(vB, vC);
+
+    const rootWorldQ = riderRoot.getWorldQuaternion(qTargetWorld);
+    const worldBoneQ = bone.getWorldQuaternion(qParent);
+    qTargetWorld.copy(rootWorldQ).multiply(qDelta).multiply(qRootInv).multiply(worldBoneQ);
+
+    bone.parent.getWorldQuaternion(qParent).invert();
+    bone.quaternion.copy(qParent).multiply(qTargetWorld);
+    bone.updateMatrixWorld(true);
+  };
+
+  aimBone('Spine', 'Spine01', 0, Math.cos(cfg.lean * 0.6), Math.sin(cfg.lean * 0.6));
+  aimBone('Spine01', 'Spine02', 0, Math.cos(cfg.lean), Math.sin(cfg.lean));
+  aimBone('neck', 'Head', 0, 0.96, 0.18);
+
+  const t = cfg.thighTarget;
+  aimBone('LeftUpLeg', 'LeftLeg', t.x, t.y, t.z);
+  aimBone('RightUpLeg', 'RightLeg', -t.x, t.y, t.z);
+
+  const c = cfg.calfTarget;
+  aimBone('LeftLeg', 'LeftFoot', c.x, c.y, c.z);
+  aimBone('RightLeg', 'RightFoot', -c.x, c.y, c.z);
+
+  const a = cfg.armTarget;
+  const f = cfg.foreArmTarget;
+  aimBone('LeftArm', 'LeftForeArm', a.x, a.y, a.z);
+  aimBone('RightArm', 'RightForeArm', -a.x, a.y, a.z);
+  aimBone('LeftForeArm', 'LeftHand', -f.x, f.y, f.z);
+  aimBone('RightForeArm', 'RightHand', f.x, f.y, f.z);
+
+  // Attach fitted helmet directly to the Head bone on two-wheelers
+  if ((id === 'motorcycle' || id === 'scooter') && bones.Head) {
+    const helmet = new THREE.Mesh(
+      new THREE.SphereGeometry(0.125, 12, 10),
+      new THREE.MeshStandardMaterial({
+        color: HELMET_COLORS[idx % HELMET_COLORS.length],
+        roughness: 0.25,
+        metalness: 0.35,
+      })
+    );
+    helmet.position.set(0, 0.085, 0.01);
+    helmet.scale.set(0.95, 1.05, 1.12);
+    bones.Head.add(helmet);
+  }
+
+  return riderRoot;
+}
+
 export class TrafficManager {
   constructor(assets, scene, world, maxCount = 12) {
     this.assets = assets;
@@ -76,49 +195,10 @@ export class TrafficManager {
     const root = new THREE.Group();
     root.add(model);
 
-    // Attach visible civilian rider/driver on two-wheelers & auto-rickshaws (no ghost riderless bikes!)
+    // Attach properly seated rigged civilian rider/driver on bikes, scooters & autos
     if (id === 'motorcycle' || id === 'scooter' || id === 'auto_rickshaw') {
-      const riderKey = CIVILIAN_NPC_POOL[idx % CIVILIAN_NPC_POOL.length];
-      const riderModel = this.assets.instantiateNormalized(riderKey, {
-        targetHeight: id === 'auto_rickshaw' ? 1.48 : 1.42,
-      });
-      if (riderModel) {
-        const tint = new THREE.Color(CLOTHING_TINTS[(idx + 2) % CLOTHING_TINTS.length]);
-        riderModel.traverse((o) => {
-          if (o.isMesh && o.material) {
-            const m = o.material.clone();
-            if (m.color) m.color.multiply(tint);
-            o.material = m;
-          }
-        });
-        const riderGroup = new THREE.Group();
-        riderGroup.add(riderModel);
-        if (id === 'motorcycle') {
-          riderGroup.position.set(0, 0.38, -0.22);
-          riderGroup.rotation.x = 0.28; // sporty forward riding lean
-          // Sleek dark riding helmet
-          const helmet = new THREE.Mesh(
-            new THREE.SphereGeometry(0.145, 10, 10),
-            new THREE.MeshStandardMaterial({ color: idx % 2 === 0 ? '#111827' : '#b91c1c', roughness: 0.25, metalness: 0.35 })
-          );
-          helmet.position.set(0, 1.32, 0.04);
-          riderGroup.add(helmet);
-        } else if (id === 'scooter') {
-          riderGroup.position.set(0, 0.32, -0.24);
-          riderGroup.rotation.x = 0.08; // upright commuter posture
-          const helmet = new THREE.Mesh(
-            new THREE.SphereGeometry(0.14, 10, 10),
-            new THREE.MeshStandardMaterial({ color: '#1e293b', roughness: 0.3, metalness: 0.25 })
-          );
-          helmet.position.set(0, 1.32, 0.02);
-          riderGroup.add(helmet);
-        } else {
-          // Auto-rickshaw driver seated cleanly inside front cab
-          riderGroup.position.set(0, 0.26, 0.35);
-          riderGroup.scale.setScalar(0.92);
-        }
-        root.add(riderGroup);
-      }
+      const riderGroup = createSeatedRider(this.assets, id, spec, idx);
+      if (riderGroup) root.add(riderGroup);
     }
 
     root.position.set(x, 0, z);
