@@ -79,6 +79,9 @@ export const WEAPON_SPECS = [
   {
     id: 'shotgun',
     name: 'Scatter Shotgun',
+    short: 'Shotgun',
+    category: 'Heavy',
+    unlocked: true,
     magSize: 6,
     reserve: 42,
     fireRate: 0.68,
@@ -90,6 +93,43 @@ export const WEAPON_SPECS = [
     recoil: 0.22,
     color: '#3f3f46',
     len: 0.72,
+  },
+  {
+    id: 'sniper',
+    name: 'Marksman Sniper',
+    short: 'Sniper',
+    category: 'Precision',
+    unlocked: true,
+    magSize: 5,
+    reserve: 30,
+    fireRate: 1.05,
+    reloadTime: 2.1,
+    damage: 95,
+    range: 140,
+    spread: 0.002,
+    pellets: 1,
+    recoil: 0.28,
+    color: '#1e293b',
+    len: 0.92,
+  },
+  {
+    id: 'melee',
+    name: 'Street Baton',
+    short: 'Baton',
+    category: 'Melee',
+    unlocked: true,
+    isMelee: true,
+    magSize: 0,
+    reserve: 0,
+    fireRate: 0.42,
+    reloadTime: 0,
+    damage: 34,
+    range: 3.1,
+    spread: 0,
+    pellets: 1,
+    recoil: 0.06,
+    color: '#27272a',
+    len: 0.56,
   },
 ];
 
@@ -103,6 +143,10 @@ export class CombatSystem {
     this.fireCooldown = 0;
     this.reloading = false;
     this.reloadTimer = 0;
+
+    // Smooth holster/unholster & melee swing state
+    this.switchAnim = 0; // 0 = ready, 1 = holstered down
+    this.swingTimer = 0;
 
     // Ammo inventory per weapon id
     this.ammo = {};
@@ -144,13 +188,18 @@ export class CombatSystem {
 
   selectWeapon(idx) {
     const clamped = Math.max(0, Math.min(WEAPON_SPECS.length - 1, idx));
-    if (clamped === this.activeIdx) return;
+    const target = WEAPON_SPECS[clamped];
+    if (!target || target.unlocked === false) return false;
+    if (clamped === this.activeIdx) return true;
     this.activeIdx = clamped;
     this.reloading = false;
     this.reloadTimer = 0;
-    this.fireCooldown = 0.15;
-    if (clamped === 0) this.aiming = false;
+    this.swingTimer = 0;
+    this.switchAnim = 1.0; // smooth draw/unholster animation
+    this.fireCooldown = 0.18;
+    if (clamped === 0 || target.isMelee) this.aiming = false;
     this.rebuildProp();
+    return true;
   }
 
   rebuildProp() {
@@ -163,12 +212,41 @@ export class CombatSystem {
       return;
     }
     this.propGroup.visible = true;
-    const mat = new THREE.MeshStandardMaterial({ color: w.color, metalness: 0.45, roughness: 0.45 });
+    const mat = new THREE.MeshStandardMaterial({ color: w.color, metalness: 0.48, roughness: 0.42 });
+
+    if (w.isMelee) {
+      const handle = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.024, 0.026, 0.18, 8),
+        new THREE.MeshStandardMaterial({ color: '#111827', roughness: 0.78 })
+      );
+      handle.rotation.x = Math.PI / 2;
+      handle.position.set(0, -0.02, 0.02);
+      const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.024, w.len, 8), mat);
+      shaft.rotation.x = Math.PI / 2;
+      shaft.position.set(0, -0.02, w.len * 0.5 + 0.06);
+      this.propMesh.add(handle, shaft);
+      this.muzzleFlash.visible = false;
+      this.muzzleLight.intensity = 0;
+      return;
+    }
+
     const grip = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.13, 0.08), mat);
     grip.position.set(0, -0.05, -0.04);
-    const barrel = new THREE.Mesh(new THREE.BoxGeometry(0.065, 0.07, w.len), mat);
+    const barrel = new THREE.Mesh(new THREE.BoxGeometry(0.062, 0.068, w.len), mat);
     barrel.position.set(0, 0.02, w.len * 0.42);
     this.propMesh.add(grip, barrel);
+
+    if (w.id === 'sniper') {
+      const scope = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.024, 0.028, 0.28, 8),
+        new THREE.MeshStandardMaterial({ color: '#0f172a', metalness: 0.65, roughness: 0.3 })
+      );
+      scope.rotation.x = Math.PI / 2;
+      scope.position.set(0, 0.08, 0.22);
+      const stock = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.09, 0.24), mat);
+      stock.position.set(0, -0.01, -0.14);
+      this.propMesh.add(scope, stock);
+    }
 
     this.muzzleFlash.position.set(0, 0.02, w.len * 0.92 + 0.06);
     this.muzzleLight.position.copy(this.muzzleFlash.position);
@@ -248,9 +326,29 @@ export class CombatSystem {
     this.propGroup.visible = w.id !== 'unarmed';
     if (w.id === 'unarmed') return 0;
 
+    // Smooth holster/unholster draw easing
+    if (this.switchAnim > 0) {
+      this.switchAnim = Math.max(0, this.switchAnim - dt * 5.2);
+    }
+    if (this.swingTimer > 0) {
+      this.swingTimer = Math.max(0, this.swingTimer - dt);
+    }
+
     // Position prop cleanly near player's right shoulder/hand facing forward
-    this.propGroup.position.set(-0.28, this.aiming ? 1.32 : 1.12, this.aiming ? 0.34 : 0.2);
-    this.propGroup.rotation.set(this.aiming ? 0 : 0.35, 0, 0);
+    const drawDrop = this.switchAnim * 0.34;
+    const drawPitch = this.switchAnim * 0.72;
+    const swingPitch = w.isMelee && this.swingTimer > 0 ? Math.sin((this.swingTimer / 0.28) * Math.PI) * 1.15 : 0;
+    const swingYaw = w.isMelee && this.swingTimer > 0 ? Math.sin((this.swingTimer / 0.28) * Math.PI) * 0.65 : 0;
+    this.propGroup.position.set(
+      -0.28,
+      (this.aiming ? 1.32 : 1.12) - drawDrop,
+      this.aiming ? 0.34 : 0.2
+    );
+    this.propGroup.rotation.set(
+      (this.aiming ? 0 : 0.35) + drawPitch + swingPitch,
+      swingYaw,
+      0
+    );
 
     // Reload tick
     if (this.reloading) {
@@ -267,6 +365,38 @@ export class CombatSystem {
     }
 
     if (this.fireCooldown > 0) this.fireCooldown -= dt;
+
+    // Melee weapon swing branch (no ammo required)
+    if (w.isMelee) {
+      if (this.firing && this.fireCooldown <= 0) {
+        this.fireCooldown = w.fireRate;
+        this.swingTimer = 0.28;
+        if (sound?.playClick) sound.playClick();
+
+        camera.getWorldDirection(this._tmpDir);
+        this.player.heading = Math.atan2(this._tmpDir.x, this._tmpDir.z);
+        this.player.root.rotation.y = this.player.heading;
+
+        const px = this.player.root.position.x;
+        const pz = this.player.root.position.z;
+        if (police?.officers?.length) {
+          for (const off of police.officers) {
+            const dist = Math.hypot(off.root.position.x - px, off.root.position.z - pz);
+            if (dist <= w.range) {
+              police.damageOfficer(off, w.damage);
+              this.spawnImpactSpark(
+                new THREE.Vector3(off.root.position.x, off.root.position.y + 1.0, off.root.position.z),
+                '#ef4444'
+              );
+              if (police?.reportCrime) police.reportCrime(0.45);
+              break;
+            }
+          }
+        }
+        return w.recoil;
+      }
+      return 0;
+    }
 
     let recoilKick = 0;
     if (this.firing && this.fireCooldown <= 0) {

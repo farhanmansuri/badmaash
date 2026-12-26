@@ -263,6 +263,13 @@
 
           <!-- Walking Actions -->
           <div class="touch-action-row mode-foot">
+            <button id="touch-weapon-wheel" class="touch-btn sm wheel-btn" title="Weapon Wheel (Hold Tab / Q)" type="button" aria-label="Weapon Wheel">
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2">
+                <circle cx="12" cy="12" r="8" />
+                <circle cx="12" cy="12" r="2.2" />
+                <path d="M12 4v3M12 17v3M4 12h3M17 12h3" />
+              </svg>
+            </button>
             <button id="touch-reload" class="touch-btn sm hidden" title="Reload" type="button" aria-label="Reload">RLD</button>
             <button id="touch-aim" class="touch-btn sm hidden" title="Aim" type="button" aria-label="Aim">AIM</button>
             <button id="touch-fire" class="touch-btn sm fire hidden" title="Fire" type="button" aria-label="Fire">
@@ -319,7 +326,29 @@
         <div id="respawn-sub" class="respawn-sub">Respawning at Badmaash City Hospital...</div>
       </div>
 
-      <!-- Weapon Wheel Modal -->
+      <!-- GTA-Style Radial Weapon Selection Wheel -->
+      <div id="weapon-wheel" class="weapon-wheel-overlay hidden" aria-label="Weapon Selection Wheel">
+        <div class="ww-container">
+          <svg id="ww-ring-svg" class="ww-ring-svg" viewBox="0 0 320 320" aria-hidden="true"></svg>
+          <div id="ww-slots" class="ww-slots"></div>
+          <div class="ww-center">
+            <div id="ww-center-cat" class="ww-center-cat">GEAR</div>
+            <div id="ww-center-name" class="ww-center-name">Unarmed</div>
+            <div id="ww-center-ammo" class="ww-center-ammo">HOLSTERED</div>
+            <div class="ww-stat-row">
+              <span>DMG</span>
+              <div class="ww-stat-track"><div id="ww-dmg-bar" class="ww-stat-fill"></div></div>
+            </div>
+            <div class="ww-stat-row">
+              <span>RNG</span>
+              <div class="ww-stat-track"><div id="ww-rng-bar" class="ww-stat-fill rng"></div></div>
+            </div>
+          </div>
+          <div class="ww-hint">HOLD TAB / DRAG TO SELECT • RELEASE TO EQUIP</div>
+        </div>
+      </div>
+
+      <!-- Weapon Wheel Modal (Fallback list) -->
       <div id="weapon-modal" class="modal hidden">
         <div class="modal-card compact">
           <div class="modal-header">

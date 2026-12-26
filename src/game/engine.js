@@ -9,6 +9,7 @@ import { MissionEconomySystem } from './missions.js';
 import { SoundEngine } from './audio.js';
 import { CombatSystem, WEAPON_SPECS } from './combat.js';
 import { PoliceWantedSystem } from './police.js';
+import { WeaponWheel } from './weaponWheel.js';
 
 const QUALITY_PRESETS = {
   low: { dpr: 1.0, shadows: false, traffic: 6, peds: 6, fogFar: 260 },
@@ -54,6 +55,7 @@ export class ArpitCityEngine {
     this.activeVehicle = null;
     this.started = false;
     this.paused = false;
+    this.timeScale = 1.0;
 
     // Time of day (0..24)
     this.timeOfDay = 10.5;
@@ -117,6 +119,25 @@ export class ArpitCityEngine {
     this.world = new CityWorld(this.scene, this.assets);
     this.player = new PlayerController(this.assets, this.scene);
     this.combat = new CombatSystem(this.scene, this.player);
+    this.weaponWheel = new WeaponWheel(this.combat, {
+      onOpen: () => {
+        this.sound.unlock();
+        this.combat.firing = false;
+      },
+      onHover: () => {
+        if (this.sound?.playClick) this.sound.playClick();
+      },
+      onClose: (selectedIdx) => {
+        this.updateWeaponHUD();
+        if (selectedIdx !== null && selectedIdx !== undefined) {
+          const w = WEAPON_SPECS[selectedIdx];
+          if (w) {
+            this.sound.playClick();
+            this.showToast(w.id === 'unarmed' ? 'Weapon holstered' : `Equipped ${w.name}`);
+          }
+        }
+      },
+    });
     this.police = new PoliceWantedSystem(this.assets, this.scene, this.world);
     this.missions = new MissionEconomySystem(this.scene);
     this.sirenTimer = 0;
@@ -255,7 +276,11 @@ export class ArpitCityEngine {
     });
 
     document.getElementById('btn-weapons')?.addEventListener('click', () => {
-      document.getElementById('weapon-modal')?.classList.remove('hidden');
+      if (this.activeVehicle) {
+        this.showToast('Exit vehicle to switch weapons');
+        return;
+      }
+      this.weaponWheel?.toggle();
     });
     document.getElementById('close-weapons')?.addEventListener('click', () => {
       document.getElementById('weapon-modal')?.classList.add('hidden');
@@ -386,20 +411,23 @@ export class ArpitCityEngine {
 
   updateWeaponHUD() {
     const w = this.combat.currentWeapon;
-    const hasGun = w.id !== 'unarmed' && !this.player.inVehicle;
-    document.getElementById('weapon-hud')?.classList.toggle('hidden', !hasGun);
-    document.getElementById('touch-fire')?.classList.toggle('hidden', !hasGun);
-    document.getElementById('touch-aim')?.classList.toggle('hidden', !hasGun);
-    document.getElementById('touch-reload')?.classList.toggle('hidden', !hasGun);
-    document.getElementById('crosshair')?.classList.toggle('hidden', !hasGun || !this.combat.aiming);
+    const isEquipped = w.id !== 'unarmed' && !this.player.inVehicle;
+    const isFirearm = isEquipped && !w.isMelee;
+    document.getElementById('weapon-hud')?.classList.toggle('hidden', !isEquipped);
+    document.getElementById('touch-fire')?.classList.toggle('hidden', !isEquipped);
+    document.getElementById('touch-aim')?.classList.toggle('hidden', !isFirearm);
+    document.getElementById('touch-reload')?.classList.toggle('hidden', !isFirearm);
+    document.getElementById('crosshair')?.classList.toggle('hidden', !isFirearm || !this.combat.aiming);
     document.getElementById('touch-aim')?.classList.toggle('active-aim', this.combat.aiming);
 
-    if (hasGun) {
+    if (isEquipped) {
       const a = this.combat.currentAmmo;
       document.getElementById('weapon-name').textContent = w.name;
-      document.getElementById('weapon-ammo').textContent = this.combat.reloading
-        ? 'RELOADING...'
-        : `${a.mag} / ${a.reserve}`;
+      document.getElementById('weapon-ammo').textContent = w.isMelee
+        ? 'MELEE'
+        : this.combat.reloading
+          ? 'RELOADING...'
+          : `${a.mag} / ${a.reserve}`;
     }
   }
 
@@ -478,8 +506,15 @@ export class ArpitCityEngine {
         document.getElementById('btn-audio')?.click();
       } else if (code === 'KeyC') {
         this.cycleCameraMode();
+      } else if (code === 'Tab') {
+        e.preventDefault();
+        if (!e.repeat && !this.activeVehicle && this.weaponWheel && !this.weaponWheel.isOpen) {
+          this.weaponWheel.open('hold');
+        }
       } else if (code === 'KeyQ') {
-        document.getElementById('weapon-modal')?.classList.toggle('hidden');
+        if (!this.activeVehicle && this.weaponWheel) {
+          this.weaponWheel.toggle();
+        }
       } else if (code === 'KeyR') {
         if (this.activeVehicle) this.resetCamera();
         else this.combat.startReload(this.sound);
@@ -493,14 +528,19 @@ export class ArpitCityEngine {
         this.player.jump();
       }
     });
-    window.addEventListener('keyup', (e) => this.keys.delete(e.code));
+    window.addEventListener('keyup', (e) => {
+      this.keys.delete(e.code);
+      if (e.code === 'Tab' && this.weaponWheel?.isOpen && this.weaponWheel.mode === 'hold') {
+        this.weaponWheel.close(true);
+      }
+    });
 
     // Unrestricted 360° drag-to-orbit camera with isolated pointerId & pointer capture
     let orbitPointerId = null;
     let lastX = 0;
     let lastY = 0;
     this.canvas.addEventListener('pointerdown', (e) => {
-      if (!this.started || orbitPointerId !== null) return;
+      if (!this.started || orbitPointerId !== null || this.weaponWheel?.isOpen) return;
       this.sound.unlock();
       orbitPointerId = e.pointerId;
       this.camDragging = true;
@@ -638,6 +678,51 @@ export class ArpitCityEngine {
       this.combat.startReload(this.sound);
       this.updateWeaponHUD();
     });
+
+    // Global mouse/touch selection while radial Weapon Wheel is open
+    window.addEventListener('pointermove', (e) => {
+      if (this.weaponWheel?.isOpen) {
+        if (this.weaponWheel.activePointerId === null || e.pointerId === this.weaponWheel.activePointerId) {
+          this.weaponWheel.updateSelectionFromPoint(e.clientX, e.clientY);
+        }
+      }
+    });
+
+    // Mobile Weapon Wheel button: hold & drag to select, release to equip (quick tap toggles)
+    const wwBtn = document.getElementById('touch-weapon-wheel');
+    if (wwBtn) {
+      let wwDownTime = 0;
+      let wwPointerId = null;
+      wwBtn.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (this.activeVehicle || !this.weaponWheel) return;
+        this.sound.unlock();
+        wwPointerId = e.pointerId;
+        wwDownTime = performance.now();
+        wwBtn.classList.add('active');
+        this.weaponWheel.activePointerId = e.pointerId;
+        if (!this.weaponWheel.isOpen) {
+          this.weaponWheel.open('hold');
+        }
+      });
+      const endWW = (e) => {
+        if (e.pointerId !== wwPointerId) return;
+        wwPointerId = null;
+        wwBtn.classList.remove('active');
+        if (!this.weaponWheel?.isOpen) return;
+        const heldMs = performance.now() - wwDownTime;
+        if (heldMs < 210 && this.weaponWheel.hoveredIdx === this.combat.activeIdx) {
+          // Quick tap keeps wheel open in toggle mode so user can tap any wedge directly
+          this.weaponWheel.mode = 'toggle';
+          this.weaponWheel.activePointerId = null;
+        } else {
+          this.weaponWheel.close(true);
+        }
+      };
+      window.addEventListener('pointerup', endWW);
+      window.addEventListener('pointercancel', endWW);
+    }
   }
 
   resetCamera() {
@@ -873,8 +958,10 @@ export class ArpitCityEngine {
       }
       this.camPos.lerp(targetPos, Math.min(1, dt * (this.camDragging ? 14 : 8.5)));
       this.camLook.lerp(new THREE.Vector3(focusPos.x, lookY, focusPos.z), Math.min(1, dt * 11));
-      if (Math.abs(this.camera.fov - 62) > 0.05) {
-        this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, 62, Math.min(1, dt * 6));
+      const isSniperAim = this.combat?.aiming && this.combat.currentWeapon?.id === 'sniper';
+      const targetFootFov = isSniperAim ? 36 : this.combat?.aiming ? 50 : 62;
+      if (Math.abs(this.camera.fov - targetFootFov) > 0.05) {
+        this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, targetFootFov, Math.min(1, dt * 8));
         this.camera.updateProjectionMatrix();
       }
     }
@@ -1014,8 +1101,13 @@ export class ArpitCityEngine {
   loop() {
     requestAnimationFrame(() => this.loop());
     const now = performance.now();
-    const dt = Math.min(0.05, (now - this.lastTime) / 1000);
+    const rawDt = Math.min(0.05, (now - this.lastTime) / 1000);
     this.lastTime = now;
+
+    // Smooth GTA 5 slow-motion while radial Weapon Wheel is open
+    const targetScale = this.weaponWheel?.isOpen ? 0.22 : 1.0;
+    this.timeScale = THREE.MathUtils.lerp(this.timeScale, targetScale, Math.min(1, rawDt * 10));
+    const dt = rawDt * this.timeScale;
 
     // Gentle clock progression
     this.timeOfDay = (this.timeOfDay + dt * 0.04) % 24;
