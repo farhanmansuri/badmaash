@@ -4,7 +4,7 @@ class_name BadmaashVehicle
 @export var vehicle_name: String = "Vehicle"
 @export var max_speed: float = 28.0
 @export var accel: float = 16.0
-@export var brake_force: float = 24.0
+@export var brake_force: float = 26.0
 @export var steer_rate: float = 2.6
 @export var is_bike: bool = false
 
@@ -14,6 +14,10 @@ var wheel_spin: float = 0.0
 var wheels: Array[Node3D] = []
 var body_mount: Node3D
 var rider_mount: Node3D
+var head_spot: SpotLight3D = null
+var _head_mat: StandardMaterial3D = null
+var _tail_mat: StandardMaterial3D = null
+var _last_speed: float = 0.0
 
 func setup(model_path: String, v_name: String, max_spd: float, bike: bool, target_len: float = 4.2, rot_y: float = 0.0, fix_mint_pbr: bool = false) -> void:
 	vehicle_name = v_name
@@ -22,7 +26,9 @@ func setup(model_path: String, v_name: String, max_spd: float, bike: bool, targe
 
 	var col := CollisionShape3D.new()
 	var box := BoxShape3D.new()
-	box.size = Vector3(0.95, 1.25, target_len * 0.92) if bike else Vector3(1.85, 1.45, target_len * 0.92)
+	var box_w: float = 0.92 if bike else 1.88
+	var box_h: float = 1.25 if bike else 1.48
+	box.size = Vector3(box_w, box_h, target_len * 0.92)
 	col.shape = box
 	col.position = Vector3(0, box.size.y * 0.5, 0)
 	add_child(col)
@@ -31,142 +37,108 @@ func setup(model_path: String, v_name: String, max_spd: float, bike: bool, targe
 	add_child(body_mount)
 
 	rider_mount = Node3D.new()
-	rider_mount.position = Vector3(0, 0.52, -0.22) if bike else Vector3(0, 0.25, 0.2)
+	rider_mount.position = Vector3(0, 0.56, -0.22) if bike else Vector3(0, 0.25, 0.2)
 	body_mount.add_child(rider_mount)
 
 	if ResourceLoader.exists(model_path):
-		var packed := load(model_path) as PackedScene
+		var packed: PackedScene = load(model_path) as PackedScene
 		if packed:
-			var inst := packed.instantiate()
+			var inst: Node3D = packed.instantiate() as Node3D
 			inst.rotation.y = rot_y
 			body_mount.add_child(inst)
-			_normalize_model(inst, target_len, fix_mint_pbr)
+			PBRUtils.normalize_by_length(inst, target_len, 0.0)
+			if fix_mint_pbr:
+				PBRUtils.fix_mint_materials(inst, true, false)
 			_collect_wheels(inst)
 
-func _compute_aabb(node: Node) -> AABB:
-	var result := AABB()
-	var has_any := false
-	var stack: Array = [node]
-	while stack.size() > 0:
-		var cur: Node = stack.pop_back()
-		if cur is MeshInstance3D:
-			var mi: MeshInstance3D = cur
-			if mi.mesh:
-				var local_bb: AABB = mi.get_aabb()
-				var corners: Array[Vector3] = [
-					local_bb.position,
-					local_bb.position + Vector3(local_bb.size.x, 0, 0),
-					local_bb.position + Vector3(0, local_bb.size.y, 0),
-					local_bb.position + Vector3(0, 0, local_bb.size.z),
-					local_bb.position + Vector3(local_bb.size.x, local_bb.size.y, 0),
-					local_bb.position + Vector3(local_bb.size.x, 0, local_bb.size.z),
-					local_bb.position + Vector3(0, local_bb.size.y, local_bb.size.z),
-					local_bb.position + local_bb.size,
-				]
-				var xform: Transform3D = body_mount.global_transform.affine_inverse() * mi.global_transform
-				for pt in corners:
-					var wp: Vector3 = xform * pt
-					if not has_any:
-						result = AABB(wp, Vector3.ZERO)
-						has_any = true
-					else:
-						result = result.expand(wp)
-		for child in cur.get_children():
-			stack.append(child)
-	return result
+	# Grounded contact shadow decal (fills in where Mobile renderer has no SSAO)
+	PBRUtils.attach_contact_shadow(self, (1.35 if bike else 2.55), target_len * 1.18, 0.03)
 
-func _normalize_model(inst: Node3D, target_len: float, fix_mint_pbr: bool) -> void:
-	# Defer-safe measurement using local node transforms
-	var bb := _compute_local_aabb(inst, Transform3D.IDENTITY.rotated(Vector3.UP, inst.rotation.y))
-	if bb.size.length() < 0.01:
-		return
-	var longest: float = maxf(bb.size.x, bb.size.z)
-	if longest > 0.01:
-		var s: float = target_len / longest
-		inst.scale = Vector3.ONE * s
-		# Recompute scaled bounds to center X/Z and ground tires cleanly on y = 0
-		var scaled_min_y: float = bb.position.y * s
-		var scaled_cx: float = (bb.position.x + bb.size.x * 0.5) * s
-		var scaled_cz: float = (bb.position.z + bb.size.z * 0.5) * s
-		inst.position = Vector3(-scaled_cx, -scaled_min_y, -scaled_cz)
+	# Subtle glowing headlight & brake-light lenses
+	_attach_lights(target_len, bike)
 
-	if fix_mint_pbr:
-		_fix_materials(inst)
+func _attach_lights(target_len: float, bike: bool) -> void:
+	_head_mat = StandardMaterial3D.new()
+	_head_mat.albedo_color = Color(1.0, 0.96, 0.85)
+	_head_mat.emission_enabled = true
+	_head_mat.emission = Color(1.0, 0.94, 0.78)
+	_head_mat.emission_energy_multiplier = 0.6
 
-func _compute_local_aabb(node: Node, parent_xf: Transform3D) -> AABB:
-	var xf: Transform3D = parent_xf
-	if node is Node3D:
-		xf = parent_xf * (node as Node3D).transform
-	var out := AABB()
-	var found := false
-	if node is MeshInstance3D:
-		var mi: MeshInstance3D = node
-		if mi.mesh:
-			var bb: AABB = mi.get_aabb()
-			for ix in [0, 1]:
-				for iy in [0, 1]:
-					for iz in [0, 1]:
-						var pt := Vector3(
-							bb.position.x + bb.size.x * float(ix),
-							bb.position.y + bb.size.y * float(iy),
-							bb.position.z + bb.size.z * float(iz)
-						)
-						var tp: Vector3 = xf * pt
-						if not found:
-							out = AABB(tp, Vector3.ZERO)
-							found = true
-						else:
-							out = out.expand(tp)
-	for child in node.get_children():
-		var cbb := _compute_local_aabb(child, xf)
-		if cbb.size.length() > 0.0001 or (child is MeshInstance3D):
-			if not found:
-				out = cbb
-				found = true
-			else:
-				out = out.merge(cbb)
-	return out
+	_tail_mat = StandardMaterial3D.new()
+	_tail_mat.albedo_color = Color(0.85, 0.12, 0.10)
+	_tail_mat.emission_enabled = true
+	_tail_mat.emission = Color(1.0, 0.12, 0.08)
+	_tail_mat.emission_energy_multiplier = 0.5
 
-func _fix_materials(node: Node) -> void:
-	if node is MeshInstance3D:
-		var mi: MeshInstance3D = node
-		if mi.mesh:
-			for i in range(mi.mesh.get_surface_count()):
-				var mat := mi.get_active_material(i)
-				if mat is StandardMaterial3D:
-					var dup := (mat as StandardMaterial3D).duplicate() as StandardMaterial3D
-					# Mint GLBs often ship metallic=1.0 which turns dark/blown-out under Vulkan sky
-					if dup.metallic > 0.7:
-						dup.metallic = 0.14
-					if dup.roughness < 0.25:
-						dup.roughness = 0.42
-					dup.metallic_texture = null
-					mi.set_surface_override_material(i, dup)
-	for child in node.get_children():
-		_fix_materials(child)
+	var z_front: float = target_len * 0.45
+	var z_rear: float = -target_len * 0.45
+	var y_l: float = 0.82 if bike else 0.72
+	var offsets: Array[float] = [0.0] if bike else [-0.62, 0.62]
+
+	for ox in offsets:
+		var hl := MeshInstance3D.new()
+		var hbm := BoxMesh.new()
+		hbm.size = Vector3(0.22 if bike else 0.34, 0.14, 0.08)
+		hl.mesh = hbm
+		hl.material_override = _head_mat
+		hl.position = Vector3(ox, y_l, z_front)
+		body_mount.add_child(hl)
+
+		var tl := MeshInstance3D.new()
+		var tbm := BoxMesh.new()
+		tbm.size = Vector3(0.22 if bike else 0.36, 0.12, 0.08)
+		tl.mesh = tbm
+		tl.material_override = _tail_mat
+		tl.position = Vector3(ox, y_l + 0.04, z_rear)
+		body_mount.add_child(tl)
+
+	# Mobile-fast active headlight cone (enabled only when player drives at sunset/night)
+	head_spot = SpotLight3D.new()
+	head_spot.light_color = Color(1.0, 0.93, 0.78)
+	head_spot.light_energy = 5.5
+	head_spot.spot_range = 36.0
+	head_spot.spot_angle = 36.0
+	head_spot.shadow_enabled = false
+	head_spot.position = Vector3(0.0, y_l + 0.15, z_front)
+	head_spot.rotation_degrees = Vector3(-8.0, 180.0, 0.0)
+	head_spot.visible = false
+	body_mount.add_child(head_spot)
+
+func set_headlights_on(on: bool) -> void:
+	if head_spot:
+		head_spot.visible = on
+	if _head_mat:
+		_head_mat.emission_energy_multiplier = 3.2 if on else 0.55
 
 func _collect_wheels(node: Node) -> void:
 	if node is Node3D and "wheel" in node.name.to_lower():
-		wheels.append(node)
+		wheels.append(node as Node3D)
 		return # avoid double-spinning multi-primitive child meshes
 	for child in node.get_children():
 		_collect_wheels(child)
 
 func drive(delta: float, throttle: float, steer_input: float) -> void:
+	_last_speed = speed
+	var braking: bool = false
 	if throttle > 0.05:
 		speed = move_toward(speed, max_speed * throttle, accel * delta)
 	elif throttle < -0.05:
 		if speed > 0.5:
 			speed = move_toward(speed, 0.0, brake_force * delta)
+			braking = true
 		else:
-			speed = move_toward(speed, -max_speed * 0.38, accel * 0.7 * delta)
+			speed = move_toward(speed, -max_speed * 0.36, accel * 0.7 * delta)
 	else:
-		speed = move_toward(speed, 0.0, 6.5 * delta)
+		speed = move_toward(speed, 0.0, 6.2 * delta)
 
-	steer_angle = lerp(steer_angle, -steer_input * 0.45, minf(1.0, delta * 7.0))
+	# Speed-dependent steering sensitivity for realistic high-speed stability
+	var spd_ratio: float = clampf(absf(speed) / max_speed, 0.0, 1.0)
+	var max_steer: float = lerp(0.50, 0.24, spd_ratio)
+	steer_angle = lerp(steer_angle, -steer_input * max_steer, minf(1.0, delta * 7.5))
+
 	if absf(speed) > 0.35:
 		var dir_sign: float = 1.0 if speed >= 0.0 else -1.0
-		rotation.y += steer_angle * steer_rate * dir_sign * minf(1.0, absf(speed) / 6.0) * delta
+		rotation.y += steer_angle * steer_rate * dir_sign * minf(1.0, absf(speed) / 5.5) * delta
 
 	var forward := Vector3(sin(rotation.y), 0.0, cos(rotation.y))
 	velocity.x = forward.x * speed
@@ -174,10 +146,17 @@ func drive(delta: float, throttle: float, steer_input: float) -> void:
 	velocity.y = -2.0 if is_on_floor() else velocity.y - 18.0 * delta
 	move_and_slide()
 
-	if body_mount and is_bike:
-		var want_roll: float = clampf(steer_input * (absf(speed) / max_speed) * 0.34, -0.34, 0.34)
+	# Realistic suspension pitch (squat on acceleration, dive on braking) & bike lean / car body roll
+	var long_accel: float = (speed - _last_speed) / maxf(delta, 0.001)
+	var want_pitch: float = clampf(-long_accel * 0.0045, -0.06, 0.06)
+	var want_roll: float = clampf(steer_input * spd_ratio * (0.36 if is_bike else 0.07), -0.36, 0.36)
+	if body_mount:
+		body_mount.rotation.x = lerp(body_mount.rotation.x, want_pitch, minf(1.0, delta * 8.0))
 		body_mount.rotation.z = lerp(body_mount.rotation.z, want_roll, minf(1.0, delta * 8.0))
 
-	wheel_spin += speed * delta * 2.1
+	if _tail_mat:
+		_tail_mat.emission_energy_multiplier = 3.8 if braking else 0.55
+
+	wheel_spin += speed * delta * 2.15
 	for w in wheels:
 		w.rotation.x = wheel_spin

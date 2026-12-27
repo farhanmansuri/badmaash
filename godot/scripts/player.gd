@@ -2,12 +2,19 @@ extends CharacterBody3D
 class_name BadmaashPlayer
 
 @export var walk_speed: float = 5.2
-@export var run_speed: float = 9.2
+@export var run_speed: float = 9.4
 @export var jump_velocity: float = 6.8
 
 var gravity: float = ProjectSettings.get_setting("physics/3d/default_gravity")
 var in_vehicle: bool = false
+var is_riding_bike: bool = false
 var anim_player: AnimationPlayer = null
+var skeleton: Skeleton3D = null
+var contact_shadow: MeshInstance3D = null
+var _walk_anim: String = ""
+var _run_anim: String = ""
+var _time: float = 0.0
+var _bones: Dictionary = {}
 
 @onready var model_mount: Node3D = $ModelMount
 
@@ -18,75 +25,113 @@ func _load_player_model() -> void:
 	var path := "res://models/civilian_player.glb"
 	if not ResourceLoader.exists(path):
 		return
-	var packed := load(path) as PackedScene
+	var packed: PackedScene = load(path) as PackedScene
 	if packed == null:
 		return
-	var inst := packed.instantiate() as Node3D
+	var inst: Node3D = packed.instantiate() as Node3D
 	model_mount.add_child(inst)
-	_normalize_height(inst, 1.74)
+	PBRUtils.normalize_by_height(inst, 1.74, 0.0)
+	PBRUtils.fix_mint_materials(inst, false, false)
+	contact_shadow = PBRUtils.attach_contact_shadow(self, 0.92, 0.92, 0.028)
+
 	anim_player = _find_anim_player(inst)
 	if anim_player:
 		var list: PackedStringArray = anim_player.get_animation_list()
 		for anim_name in list:
-			if "walk" in String(anim_name).to_lower():
-				anim_player.play(anim_name)
-				anim_player.pause()
-				break
+			var low: String = String(anim_name).to_lower()
+			var anim_res: Animation = anim_player.get_animation(anim_name)
+			if anim_res:
+				anim_res.loop_mode = Animation.LOOP_LINEAR
+			if "walk" in low:
+				_walk_anim = String(anim_name)
+			elif "run" in low:
+				_run_anim = String(anim_name)
+		if _walk_anim != "":
+			anim_player.play(_walk_anim)
+			anim_player.pause()
 
-func _normalize_height(inst: Node3D, target_h: float) -> void:
-	var bb := _local_aabb(inst, Transform3D.IDENTITY)
-	if bb.size.y > 0.01:
-		var s: float = target_h / bb.size.y
-		inst.scale = Vector3.ONE * s
-		inst.position.y = -bb.position.y * s
+	skeleton = _find_skeleton(inst)
+	if skeleton:
+		_cache_bones()
 
-func _local_aabb(node: Node, parent_xf: Transform3D) -> AABB:
-	var xf: Transform3D = parent_xf
-	if node is Node3D:
-		xf = parent_xf * (node as Node3D).transform
-	var out := AABB()
-	var found := false
-	if node is MeshInstance3D:
-		var mi: MeshInstance3D = node
-		if mi.mesh:
-			var bb: AABB = mi.get_aabb()
-			for ix in [0, 1]:
-				for iy in [0, 1]:
-					for iz in [0, 1]:
-						var pt := Vector3(
-							bb.position.x + bb.size.x * float(ix),
-							bb.position.y + bb.size.y * float(iy),
-							bb.position.z + bb.size.z * float(iz)
-						)
-						var tp: Vector3 = xf * pt
-						if not found:
-							out = AABB(tp, Vector3.ZERO)
-							found = true
-						else:
-							out = out.expand(tp)
-	for child in node.get_children():
-		var cbb := _local_aabb(child, xf)
-		if cbb.size.length() > 0.0001 or (child is MeshInstance3D):
-			if not found:
-				out = cbb
-				found = true
-			else:
-				out = out.merge(cbb)
-	return out
+func _cache_bones() -> void:
+	_bones.clear()
+	var count: int = skeleton.get_bone_count()
+	for i in range(count):
+		var bn: String = skeleton.get_bone_name(i).to_lower()
+		if ("spine" in bn or "chest" in bn) and not _bones.has("spine"):
+			_bones["spine"] = i
+		elif ("left" in bn and ("upleg" in bn or "thigh" in bn or "hip" in bn)):
+			_bones["l_thigh"] = i
+		elif ("right" in bn and ("upleg" in bn or "thigh" in bn or "hip" in bn)):
+			_bones["r_thigh"] = i
+		elif ("left" in bn and ("leg" in bn or "calf" in bn or "shin" in bn)) and not ("upleg" in bn):
+			_bones["l_shin"] = i
+		elif ("right" in bn and ("leg" in bn or "calf" in bn or "shin" in bn)) and not ("upleg" in bn):
+			_bones["r_shin"] = i
+		elif ("left" in bn and ("upperarm" in bn or ("arm" in bn and not "fore" in bn and not "hand" in bn))):
+			_bones["l_arm"] = i
+		elif ("right" in bn and ("upperarm" in bn or ("arm" in bn and not "fore" in bn and not "hand" in bn))):
+			_bones["r_arm"] = i
+		elif ("left" in bn and ("forearm" in bn or "lowerarm" in bn)):
+			_bones["l_fore"] = i
+		elif ("right" in bn and ("forearm" in bn or "lowerarm" in bn)):
+			_bones["r_fore"] = i
 
 func _find_anim_player(node: Node) -> AnimationPlayer:
 	if node is AnimationPlayer:
-		return node
+		return node as AnimationPlayer
 	for child in node.get_children():
-		var found := _find_anim_player(child)
+		var found: AnimationPlayer = _find_anim_player(child)
 		if found:
 			return found
 	return null
+
+func _find_skeleton(node: Node) -> Skeleton3D:
+	if node is Skeleton3D:
+		return node as Skeleton3D
+	for child in node.get_children():
+		var found: Skeleton3D = _find_skeleton(child)
+		if found:
+			return found
+	return null
+
+func set_riding_pose(active: bool) -> void:
+	is_riding_bike = active
+	if contact_shadow:
+		contact_shadow.visible = not active
+	if anim_player and active:
+		anim_player.pause()
+	if skeleton:
+		skeleton.reset_bone_poses()
+		if active:
+			_apply_bike_pose()
+	else:
+		model_mount.rotation = Vector3(0.24 if active else 0.0, 0.0, 0.0)
+
+func _apply_bone_rot(key: String, euler: Vector3) -> void:
+	if skeleton and _bones.has(key):
+		var idx: int = int(_bones[key])
+		var q_rest: Quaternion = skeleton.get_bone_rest(idx).basis.get_rotation_quaternion()
+		skeleton.set_bone_pose_rotation(idx, q_rest * Quaternion.from_euler(euler))
+
+func _apply_bike_pose() -> void:
+	# Natural forward-leaning seated sport-bike posture (hands forward, knees bent)
+	_apply_bone_rot("spine", Vector3(0.32, 0.0, 0.0))
+	_apply_bone_rot("l_thigh", Vector3(-1.05, 0.0, 0.24))
+	_apply_bone_rot("r_thigh", Vector3(-1.05, 0.0, -0.24))
+	_apply_bone_rot("l_shin", Vector3(1.18, 0.0, 0.0))
+	_apply_bone_rot("r_shin", Vector3(1.18, 0.0, 0.0))
+	_apply_bone_rot("l_arm", Vector3(-0.78, 0.0, -0.22))
+	_apply_bone_rot("r_arm", Vector3(-0.78, 0.0, 0.22))
+	_apply_bone_rot("l_fore", Vector3(-0.35, 0.0, 0.0))
+	_apply_bone_rot("r_fore", Vector3(-0.35, 0.0, 0.0))
 
 func move_player(delta: float, input_vec: Vector2, cam_yaw: float, jump_pressed: bool) -> void:
 	if in_vehicle:
 		return
 
+	_time += delta
 	if not is_on_floor():
 		velocity.y -= gravity * delta
 	elif jump_pressed:
@@ -97,22 +142,31 @@ func move_player(delta: float, input_vec: Vector2, cam_yaw: float, jump_pressed:
 		var forward := Vector3(-sin(cam_yaw), 0.0, -cos(cam_yaw))
 		var right := Vector3(cos(cam_yaw), 0.0, -sin(cam_yaw))
 		var dir: Vector3 = (forward * input_vec.y + right * input_vec.x).normalized()
-		var speed: float = run_speed if mag > 0.72 else walk_speed
-		velocity.x = lerp(velocity.x, dir.x * speed * mag, minf(1.0, delta * 10.0))
-		velocity.z = lerp(velocity.z, dir.z * speed * mag, minf(1.0, delta * 10.0))
+		var sprinting: bool = mag > 0.72
+		var speed: float = run_speed if sprinting else walk_speed
+		velocity.x = lerp(velocity.x, dir.x * speed * mag, minf(1.0, delta * 11.0))
+		velocity.z = lerp(velocity.z, dir.z * speed * mag, minf(1.0, delta * 11.0))
 		var target_yaw: float = atan2(dir.x, dir.z)
-		rotation.y = lerp_angle(rotation.y, target_yaw, minf(1.0, delta * 10.0))
+		rotation.y = lerp_angle(rotation.y, target_yaw, minf(1.0, delta * 11.0))
+
 		if anim_player:
-			var want: String = "run" if mag > 0.72 else "walk"
-			for anim_name in anim_player.get_animation_list():
-				if want in String(anim_name).to_lower():
-					if anim_player.current_animation != anim_name:
-						anim_player.play(anim_name)
-					break
+			var want: String = _run_anim if (sprinting and _run_anim != "") else _walk_anim
+			if want != "":
+				if anim_player.current_animation != want or not anim_player.is_playing():
+					anim_player.play(want, 0.22)
+				anim_player.speed_scale = clampf(mag * (1.15 if sprinting else 1.0), 0.7, 1.35)
+		model_mount.position.y = lerp(model_mount.position.y, 0.0, minf(1.0, delta * 8.0))
+		model_mount.rotation.z = lerp(model_mount.rotation.z, 0.0, minf(1.0, delta * 8.0))
 	else:
-		velocity.x = lerp(velocity.x, 0.0, minf(1.0, delta * 12.0))
-		velocity.z = lerp(velocity.z, 0.0, minf(1.0, delta * 12.0))
+		velocity.x = lerp(velocity.x, 0.0, minf(1.0, delta * 13.0))
+		velocity.z = lerp(velocity.z, 0.0, minf(1.0, delta * 13.0))
 		if anim_player and anim_player.is_playing():
 			anim_player.pause()
+		# Subtle idle breathing motion so character never looks frozen
+		model_mount.position.y = sin(_time * 2.4) * 0.014
+		model_mount.rotation.z = sin(_time * 1.2) * 0.012
+		if skeleton:
+			_apply_bone_rot("l_arm", Vector3(0.08, 0.0, -0.18 + sin(_time * 2.0) * 0.02))
+			_apply_bone_rot("r_arm", Vector3(0.08, 0.0, 0.18 - sin(_time * 2.0) * 0.02))
 
 	move_and_slide()
