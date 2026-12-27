@@ -19,6 +19,7 @@ jobs:
         run: |
           mkdir -p godot/models
           cp public/models/*.glb godot/models/
+          rm -f godot/models/ferrari.glb
 
       - name: Setup Java 17
         uses: actions/setup-java@v6
@@ -51,7 +52,7 @@ jobs:
 
       - name: Configure Godot Android SDK & Debug Keystore
         run: |
-          mkdir -p "$HOME/.config/godot"
+          mkdir -p "$HOME/.config/godot" "$HOME/.android"
           keytool -keyalg RSA -genkeypair -alias androiddebugkey -keypass android -keystore "$HOME/.android/debug.keystore" -storepass android -dname "CN=Android Debug,O=Android,C=US" -validity 9999 -deststoretype pkcs12 || true
           cat <<EOF > "$HOME/.config/godot/editor_settings-4.3.tres"
           [gd_resource type="EditorSettings" format=3]
@@ -67,7 +68,11 @@ jobs:
         working-directory: godot
         run: |
           mkdir -p build
-          godot --headless --import --quit || true
+          godot --headless --import --quit 2>&1 | tee /tmp/godot-import.log
+          if grep -q "SCRIPT ERROR" /tmp/godot-import.log; then
+            echo "::error::GDScript parse/runtime error detected during import!"
+            exit 1
+          fi
           godot --headless --export-debug "Android" build/BADMAASH-godot.apk
 
       - name: Upload Godot Android APK artifact

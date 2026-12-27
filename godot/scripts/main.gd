@@ -87,8 +87,8 @@ func _build_city() -> void:
 		city_root.add_child(sw)
 
 		for k in range(2):
-			var h := 14.0 + ((b_idx * 7 + k * 5) % 18)
-			var w := 13.0 + ((b_idx + k) % 3) * 3.0
+			var h: float = 14.0 + float((b_idx * 7 + k * 5) % 18)
+			var w: float = 13.0 + float((b_idx + k) % 3) * 3.0
 			var b := StaticBody3D.new()
 			var m := MeshInstance3D.new()
 			var bm := BoxMesh.new()
@@ -109,40 +109,47 @@ func _build_city() -> void:
 			city_root.add_child(b)
 
 func _spawn_vehicles() -> void:
-	var specs := [
+	var specs: Array = [
 		["res://models/cafe_racer.glb", "Café Racer GT", 32.0, true, 0.0, 1.05, Vector3(-3.2, 0.1, 16)],
 		["res://models/auto_rickshaw.glb", "Auto Rickshaw", 20.0, false, 0.0, 1.0, Vector3(3.4, 0.1, 18)],
-		["res://models/ferrari.glb", "Apex GT Coupe", 38.0, false, -PI * 0.5, 1.0, Vector3(-3.6, 0.1, 24)],
+		["res://models/sedan_sport.glb", "Sport Sedan", 34.0, false, 0.0, 1.0, Vector3(-3.6, 0.1, 24)],
 		["res://models/motorcycle.glb", "Sport Bike", 34.0, true, 0.0, 1.05, Vector3(3.6, 0.1, 26)],
+		["res://models/taxi.glb", "City Taxi", 26.0, false, 0.0, 1.0, Vector3(8.5, 0.1, 12)],
+		["res://models/scooter.glb", "City Scooter", 22.0, true, 0.0, 1.0, Vector3(-7.5, 0.1, 12)],
 	]
 	for s in specs:
 		var v := BadmaashVehicle.new()
 		v.position = s[6]
 		vehicles_root.add_child(v)
-		v.setup(s[0], s[1], s[2], s[3], s[4], s[5])
+		v.setup(String(s[0]), String(s[1]), float(s[2]), bool(s[3]), float(s[4]), float(s[5]))
 		vehicles.append(v)
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventScreenTouch:
-		if event.pressed and event.position.x > get_viewport().get_visible_rect().size.x * 0.38 and _orbit_touch == -1:
-			_orbit_touch = event.index
-			_last_touch_pos = event.position
-		elif not event.pressed and event.index == _orbit_touch:
+		var touch_ev: InputEventScreenTouch = event
+		if touch_ev.pressed and touch_ev.position.x > get_viewport().get_visible_rect().size.x * 0.38 and _orbit_touch == -1:
+			_orbit_touch = touch_ev.index
+			_last_touch_pos = touch_ev.position
+		elif not touch_ev.pressed and touch_ev.index == _orbit_touch:
 			_orbit_touch = -1
-	elif event is InputEventScreenDrag and event.index == _orbit_touch:
-		var d := event.position - _last_touch_pos
-		_last_touch_pos = event.position
-		cam_yaw -= d.x * 0.0065
-		cam_pitch = clampf(cam_pitch - d.y * 0.005, -1.05, -0.08)
-	elif event is InputEventKey and event.pressed:
-		if event.keycode == KEY_F or event.keycode == KEY_E:
-			_toggle_vehicle()
-		elif event.keycode == KEY_SPACE:
-			_jump_queued = true
+	elif event is InputEventScreenDrag:
+		var drag_ev: InputEventScreenDrag = event
+		if drag_ev.index == _orbit_touch:
+			var d: Vector2 = drag_ev.position - _last_touch_pos
+			_last_touch_pos = drag_ev.position
+			cam_yaw -= d.x * 0.0065
+			cam_pitch = clampf(cam_pitch - d.y * 0.005, -1.05, -0.08)
+	elif event is InputEventKey:
+		var key_ev: InputEventKey = event
+		if key_ev.pressed:
+			if key_ev.keycode == KEY_F or key_ev.keycode == KEY_E:
+				_toggle_vehicle()
+			elif key_ev.keycode == KEY_SPACE:
+				_jump_queued = true
 
 func _toggle_vehicle() -> void:
 	if active_vehicle:
-		var exit_pos := active_vehicle.global_position + Vector3(-cos(active_vehicle.rotation.y) * 2.2, 0.4, sin(active_vehicle.rotation.y) * 2.2)
+		var exit_pos: Vector3 = active_vehicle.global_position + Vector3(-cos(active_vehicle.rotation.y) * 2.2, 0.4, sin(active_vehicle.rotation.y) * 2.2)
 		player.global_position = exit_pos
 		player.visible = true
 		player.in_vehicle = false
@@ -151,9 +158,9 @@ func _toggle_vehicle() -> void:
 		return
 
 	var best: BadmaashVehicle = null
-	var best_d := 5.2
+	var best_d: float = 5.2
 	for v in vehicles:
-		var d := player.global_position.distance_to(v.global_position)
+		var d: float = player.global_position.distance_to(v.global_position)
 		if d < best_d:
 			best_d = d
 			best = v
@@ -164,16 +171,16 @@ func _toggle_vehicle() -> void:
 		btn_vehicle.text = "EXIT"
 
 func _physics_process(delta: float) -> void:
-	var joy := joystick.output
+	var joy: Vector2 = joystick.output
 	if active_vehicle:
-		var throttle := 0.0
+		var throttle: float = 0.0
 		if btn_gas.button_pressed or Input.is_key_pressed(KEY_W):
 			throttle = 1.0
 		elif btn_brake.button_pressed or Input.is_key_pressed(KEY_S):
 			throttle = -1.0
 		elif absf(joy.y) > 0.2:
 			throttle = joy.y
-		var steer := joy.x
+		var steer: float = joy.x
 		if Input.is_key_pressed(KEY_A): steer = -1.0
 		elif Input.is_key_pressed(KEY_D): steer = 1.0
 		active_vehicle.drive(delta, throttle, steer)
@@ -181,7 +188,7 @@ func _physics_process(delta: float) -> void:
 		spring_arm.spring_length = lerp(spring_arm.spring_length, 6.2 if active_vehicle.is_bike else 8.4, minf(1.0, delta * 5.0))
 		status_label.text = "%s\n%d KM/H" % [active_vehicle.vehicle_name, int(absf(active_vehicle.speed) * 3.6)]
 	else:
-		var inp := joy
+		var inp: Vector2 = joy
 		if Input.is_key_pressed(KEY_W): inp.y = 1.0
 		if Input.is_key_pressed(KEY_S): inp.y = -1.0
 		if Input.is_key_pressed(KEY_A): inp.x = -1.0
