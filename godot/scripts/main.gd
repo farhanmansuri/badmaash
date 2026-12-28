@@ -5,6 +5,7 @@ extends Node3D
 @onready var city_root: Node3D = $CityRoot
 @onready var vehicles_root: Node3D = $VehiclesRoot
 @onready var living_ai: LivingCityAI = $LivingAI
+@onready var terrain_world: TerrainWorld = $TerrainWorld
 @onready var player: BadmaashPlayer = $Player
 @onready var cam_pivot: Node3D = $CameraPivot
 @onready var spring_arm: SpringArm3D = $CameraPivot/SpringArm3D
@@ -44,6 +45,8 @@ func _ready() -> void:
 	_player_orig_parent = player.get_parent()
 	_style_hud()
 	_build_city()
+	if terrain_world:
+		terrain_world.setup()
 	_spawn_vehicles()
 	if living_ai:
 		living_ai.setup()
@@ -85,12 +88,17 @@ func _cycle_graphics() -> void:
 
 func _apply_graphics_quality(level: int) -> void:
 	var vp: Viewport = get_viewport()
+	var sky_mat: ShaderMaterial = world_env.environment.sky.sky_material as ShaderMaterial
 	if level == 0:
 		vp.msaa_3d = Viewport.MSAA_DISABLED
 		vp.scaling_3d_scale = 0.78
 		sun_light.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
 		sun_light.directional_shadow_max_distance = 62.0
 		_max_npc_dist = 52.0
+		if sky_mat:
+			sky_mat.set_shader_parameter("cloud_steps", 4)
+		if terrain_world:
+			terrain_world.set_stream_radius(2)
 		btn_gfx.text = "LOW"
 	elif level == 1:
 		vp.msaa_3d = Viewport.MSAA_2X
@@ -98,6 +106,10 @@ func _apply_graphics_quality(level: int) -> void:
 		sun_light.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 		sun_light.directional_shadow_max_distance = 105.0
 		_max_npc_dist = 92.0
+		if sky_mat:
+			sky_mat.set_shader_parameter("cloud_steps", 8)
+		if terrain_world:
+			terrain_world.set_stream_radius(3)
 		btn_gfx.text = "MED"
 	else:
 		vp.msaa_3d = Viewport.MSAA_4X
@@ -105,6 +117,10 @@ func _apply_graphics_quality(level: int) -> void:
 		sun_light.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
 		sun_light.directional_shadow_max_distance = 145.0
 		_max_npc_dist = 135.0
+		if sky_mat:
+			sky_mat.set_shader_parameter("cloud_steps", 12)
+		if terrain_world:
+			terrain_world.set_stream_radius(4)
 		btn_gfx.text = "HIGH"
 
 func _cycle_time() -> void:
@@ -113,46 +129,42 @@ func _cycle_time() -> void:
 
 func _apply_time_of_day(mode: int) -> void:
 	var env: Environment = world_env.environment
-	var sky_mat: ProceduralSkyMaterial = env.sky.sky_material as ProceduralSkyMaterial
 	var lights_on: bool = mode >= 1
 	if mode == 0:
-		# Natural golden-afternoon Indian sunlight
+		# Natural golden-afternoon Indian sunlight (Rayleigh blue sky)
 		sun_light.rotation_degrees = Vector3(-48.0, 38.0, 0.0)
 		sun_light.light_color = Color(1.0, 0.95, 0.85)
 		sun_light.light_energy = 1.95
-		sky_mat.sky_top_color = Color(0.18, 0.44, 0.74)
-		sky_mat.sky_horizon_color = Color(0.84, 0.77, 0.67)
-		sky_mat.ground_horizon_color = Color(0.54, 0.50, 0.44)
 		env.ambient_light_energy = 0.48
 		env.tonemap_exposure = 1.0
 		env.fog_light_color = Color(0.76, 0.74, 0.70)
-		env.fog_density = 0.0026
+		env.fog_density = 0.0024
+		if terrain_world:
+			terrain_world.set_water_sky_reflection(Color(0.52, 0.70, 0.90))
 		btn_time.text = "DAY"
 	elif mode == 1:
-		# Cinematic warm sunset
-		sun_light.rotation_degrees = Vector3(-16.0, 72.0, 0.0)
-		sun_light.light_color = Color(1.0, 0.62, 0.34)
+		# Cinematic warm sunset (Mie orange horizon scattering)
+		sun_light.rotation_degrees = Vector3(-11.0, 72.0, 0.0)
+		sun_light.light_color = Color(1.0, 0.60, 0.30)
 		sun_light.light_energy = 1.55
-		sky_mat.sky_top_color = Color(0.14, 0.18, 0.38)
-		sky_mat.sky_horizon_color = Color(0.95, 0.52, 0.30)
-		sky_mat.ground_horizon_color = Color(0.36, 0.24, 0.20)
 		env.ambient_light_energy = 0.36
 		env.tonemap_exposure = 0.98
-		env.fog_light_color = Color(0.72, 0.46, 0.34)
-		env.fog_density = 0.0036
+		env.fog_light_color = Color(0.76, 0.46, 0.32)
+		env.fog_density = 0.0034
+		if terrain_world:
+			terrain_world.set_water_sky_reflection(Color(0.88, 0.50, 0.32))
 		btn_time.text = "DUSK"
 	else:
-		# Moody cool night with warm sodium lamps & window glow
-		sun_light.rotation_degrees = Vector3(-55.0, -40.0, 0.0)
+		# Moody cool night with stars, warm sodium lamps & window glow
+		sun_light.rotation_degrees = Vector3(-45.0, -40.0, 0.0)
 		sun_light.light_color = Color(0.45, 0.58, 0.88)
 		sun_light.light_energy = 0.38
-		sky_mat.sky_top_color = Color(0.02, 0.04, 0.09)
-		sky_mat.sky_horizon_color = Color(0.08, 0.11, 0.18)
-		sky_mat.ground_horizon_color = Color(0.04, 0.05, 0.07)
 		env.ambient_light_energy = 0.22
 		env.tonemap_exposure = 1.08
 		env.fog_light_color = Color(0.06, 0.08, 0.13)
-		env.fog_density = 0.0048
+		env.fog_density = 0.0044
+		if terrain_world:
+			terrain_world.set_water_sky_reflection(Color(0.08, 0.13, 0.24))
 		btn_time.text = "NITE"
 
 	for bm in _lamp_bulbs:
@@ -569,5 +581,10 @@ func _physics_process(delta: float) -> void:
 
 	if living_ai:
 		living_ai.update_ai(delta, focus_pos, _max_npc_dist)
+
+	if terrain_world:
+		terrain_world.update_streaming(focus_pos)
+		if active_vehicle:
+			status_label.text = "%s\n%d KM/H • %s • %dC" % [active_vehicle.vehicle_name, int(absf(active_vehicle.speed) * 3.6), btn_gfx.text, terrain_world.active_chunk_count]
 
 	cam_pivot.rotation = Vector3(cam_pitch, cam_yaw, 0.0)

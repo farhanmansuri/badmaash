@@ -15,6 +15,7 @@ var _walk_anim: String = ""
 var _run_anim: String = ""
 var _time: float = 0.0
 var _bones: Dictionary = {}
+var _ik_pelvis_offset: float = 0.0
 
 @onready var model_mount: Node3D = $ModelMount
 
@@ -69,6 +70,10 @@ func _cache_bones() -> void:
 			_bones["l_shin"] = i
 		elif ("right" in bn and ("leg" in bn or "calf" in bn or "shin" in bn)) and not ("upleg" in bn):
 			_bones["r_shin"] = i
+		elif ("left" in bn and ("foot" in bn or "ankle" in bn)):
+			_bones["l_foot"] = i
+		elif ("right" in bn and ("foot" in bn or "ankle" in bn)):
+			_bones["r_foot"] = i
 		elif ("left" in bn and ("upperarm" in bn or ("arm" in bn and not "fore" in bn and not "hand" in bn))):
 			_bones["l_arm"] = i
 		elif ("right" in bn and ("upperarm" in bn or ("arm" in bn and not "fore" in bn and not "hand" in bn))):
@@ -127,6 +132,51 @@ func _apply_bike_pose() -> void:
 	_apply_bone_rot("l_fore", Vector3(-0.35, 0.0, 0.0))
 	_apply_bone_rot("r_fore", Vector3(-0.35, 0.0, 0.0))
 
+func _update_foot_ik(delta: float, is_idle: bool) -> void:
+	# Raycast-based Ground Foot IK: adapts pelvis drop & knee/ankle bend to terrain slope
+	if not skeleton or not is_on_floor() or in_vehicle:
+		_ik_pelvis_offset = lerp(_ik_pelvis_offset, 0.0, minf(1.0, delta * 10.0))
+		return
+
+	var space: PhysicsDirectSpaceState3D = get_world_3d().direct_space_state
+	var right_dir: Vector3 = global_transform.basis.x.normalized()
+	var left_origin: Vector3 = global_position - right_dir * 0.16 + Vector3.UP * 0.72
+	var right_origin: Vector3 = global_position + right_dir * 0.16 + Vector3.UP * 0.72
+
+	var q_l := PhysicsRayQueryParameters3D.create(left_origin, left_origin + Vector3.DOWN * 1.15)
+	q_l.exclude = [get_rid()]
+	var q_r := PhysicsRayQueryParameters3D.create(right_origin, right_origin + Vector3.DOWN * 1.15)
+	q_r.exclude = [get_rid()]
+
+	var hit_l: Dictionary = space.intersect_ray(q_l)
+	var hit_r: Dictionary = space.intersect_ray(q_r)
+	if hit_l.is_empty() or hit_r.is_empty():
+		return
+
+	var pos_l: Vector3 = hit_l["position"]
+	var pos_r: Vector3 = hit_r["position"]
+	var norm_l: Vector3 = hit_l["normal"]
+	var norm_r: Vector3 = hit_r["normal"]
+
+	var dy_l: float = clampf(pos_l.y - global_position.y, -0.32, 0.25)
+	var dy_r: float = clampf(pos_r.y - global_position.y, -0.32, 0.25)
+	var target_drop: float = minf(dy_l, dy_r)
+	_ik_pelvis_offset = lerp(_ik_pelvis_offset, target_drop, minf(1.0, delta * 12.0))
+
+	if is_idle:
+		# Bend the higher leg's thigh/knee so both feet plant naturally on uneven slopes
+		var l_lift: float = clampf(dy_l - target_drop, 0.0, 0.30)
+		var r_lift: float = clampf(dy_r - target_drop, 0.0, 0.30)
+		_apply_bone_rot("l_thigh", Vector3(-l_lift * 1.8, 0.0, 0.0))
+		_apply_bone_rot("l_shin", Vector3(l_lift * 2.2, 0.0, 0.0))
+		_apply_bone_rot("r_thigh", Vector3(-r_lift * 1.8, 0.0, 0.0))
+		_apply_bone_rot("r_shin", Vector3(r_lift * 2.2, 0.0, 0.0))
+
+		var pitch_l: float = clampf(-norm_l.z * 0.45, -0.35, 0.35)
+		var pitch_r: float = clampf(-norm_r.z * 0.45, -0.35, 0.35)
+		_apply_bone_rot("l_foot", Vector3(pitch_l, 0.0, 0.0))
+		_apply_bone_rot("r_foot", Vector3(pitch_r, 0.0, 0.0))
+
 func move_player(delta: float, input_vec: Vector2, cam_yaw: float, jump_pressed: bool) -> void:
 	if in_vehicle:
 		return
@@ -155,15 +205,17 @@ func move_player(delta: float, input_vec: Vector2, cam_yaw: float, jump_pressed:
 				if anim_player.current_animation != want or not anim_player.is_playing():
 					anim_player.play(want, 0.22)
 				anim_player.speed_scale = clampf(mag * (1.15 if sprinting else 1.0), 0.7, 1.35)
-		model_mount.position.y = lerp(model_mount.position.y, 0.0, minf(1.0, delta * 8.0))
+		_update_foot_ik(delta, false)
+		model_mount.position.y = lerp(model_mount.position.y, _ik_pelvis_offset, minf(1.0, delta * 10.0))
 		model_mount.rotation.z = lerp(model_mount.rotation.z, 0.0, minf(1.0, delta * 8.0))
 	else:
 		velocity.x = lerp(velocity.x, 0.0, minf(1.0, delta * 13.0))
 		velocity.z = lerp(velocity.z, 0.0, minf(1.0, delta * 13.0))
 		if anim_player and anim_player.is_playing():
 			anim_player.pause()
-		# Subtle idle breathing motion so character never looks frozen
-		model_mount.position.y = sin(_time * 2.4) * 0.014
+		_update_foot_ik(delta, true)
+		# Subtle idle breathing motion + foot-IK pelvis drop
+		model_mount.position.y = _ik_pelvis_offset + sin(_time * 2.4) * 0.014
 		model_mount.rotation.z = sin(_time * 1.2) * 0.012
 		if skeleton:
 			_apply_bone_rot("l_arm", Vector3(0.08, 0.0, -0.18 + sin(_time * 2.0) * 0.02))
